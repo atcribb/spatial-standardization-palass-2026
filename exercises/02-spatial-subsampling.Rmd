@@ -1,0 +1,1221 @@
+---
+title: "Spatial subsampling with divvy"
+subtitle: "PalAss 2026 workshop · Exercise 2"
+author: "PalAss 2026 workshop"
+date: "8 December 2026"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: show
+    theme: readable
+    highlight: tango
+---
+
+```{=html}
+<style>
+body { color: #26343a; font-family: Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; }
+h1, h2, h3, .title { color: #174653; }
+.intro { padding: 1em 1.2em; background: #eef4f2; border-left: 5px solid #d47c50; border-radius: 3px; }
+blockquote { color: #34484d; background: #f7f3eb; border-left: 4px solid #d47c50; padding: .65em 1em; }
+pre { border: 0; border-radius: 6px; background: #f3f6f5; }
+</style>
+```
+
+::: intro
+**About 45 minutes, with time to troubleshoot and discuss.** We will spatially subsample the end-Permian occurrences from Exercise 1 with the three `divvy` routines (circular, nearest-neighbour, and latitudinal), try the `divvyCompanion` extensions to circular subsampling, and then compare global and subsampled diversity across the extinction. You can work through this markdown file as is, or you can edit the code as we go to dive deeper into spatial subsampling.
+:::
+
+This exercise follows directly from Exercise 1. We first work through a single stage, the Changhsingian (the last stage of the Permian, immediately before the extinction), to get our feet wet with each method, and then apply the same tools to all six stages from the Capitanian to the Anisian. Sections 1--4 are adapted from the `divvy` package vignette by Gawain T. Antell, with additions by Thomas J. Smith.
+
+## Learning goals
+
+By the end, you should be able to:
+
+- project palaeocoordinates to an equal-area grid suitable for global analyses;
+- draw circular (`cookies`), nearest-neighbour (`clustr`), and latitudinal (`bandit`) spatial subsamples with `divvy`;
+- summarise the spatial extent and richness of a sample with `sdSumry()`, and explain why rarefaction alone does not control for area;
+- use `divvyCompanion::cookies2()` to remove overlapping cookies and apply its new subsampling procedures;
+- compare global and spatially subsampled richness across the end-Permian mass extinction.
+
+## A route through the exercise
+
+| Time | Activity |
+|:----------------|:------------------------------------------------------|
+| 0–5 min | Prepare the Changhsingian data and map it |
+| 5–15 min | Draw circular, nearest-neighbour, and latitudinal subsamples |
+| 15–20 min | Summarise subsamples and compare with the global dataset |
+| 20–30 min | Extend circular subsampling with `divvyCompanion` |
+| 30–45 min | Apply the methods through time and compare global vs subsampled diversity |
+| Extension | Take a deeper look: change cookie sizes, overlap rules, and grids |
+
+If your computer is still setting up, follow the figures and prompts, then revisit the code afterwards.
+
+# 1. Prepare Paleobiology Database records
+
+We begin by loading the `divvy` package itself, and note its geospatial package dependencies `units`, `sf`, `terra`, and `vegan`, and the `iNEXT` package for taxonomic richness rarefaction. As in Exercise 1, we use `palaeoverse` to rotate occurrences, `rgplates` for palaeogeographic coastlines, and `ggplot2` for figures, and we will not use `dplyr` or `tidyverse`.
+
+```{r packages}
+library(divvy)
+library(units)
+library(sf)
+library(terra)
+library(vegan)
+library(iNEXT)
+library(palaeoverse)
+library(rgplates)
+library(ggplot2)
+```
+
+Figures use the workshop colour standards for data (a blue-to-orange gradient, with dark orange and dark purple for highlights) and the same plot style and map colours as Exercise 1.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", fig.width = 9, fig.height = 5.5, out.width = "100%" )
+
+ink        <- "#174653" # title text, as in Exercise 1
+wsGradient <- c("#002060", "#008083", "#FAAB36", "#F78104", "#FD5901") # blue to orange
+wsBack     <- "#E8F1F1" # background light blue
+wsOrange   <- "#CE684F" # foreground dark orange
+wsPurple   <- "#7B3FA1" # foreground dark purple
+land       <- "#e8e5dc" # map land fill, as in Exercise 1
+coast      <- "#aab6b4" # map coastline colour, as in Exercise 1
+
+theme_set(theme_minimal(base_size = 12) +
+            theme(plot.title = element_text(color = ink, face = "bold"),
+                  strip.text = element_text(color = ink, face = "bold"),
+                  panel.grid.minor = element_blank()))
+```
+
+The workshop dataset is the PBDB extract from Exercise 1: marine fossil occurrences from the [Paleobiology Database](https://paleobiodb.org/) (PBDB), taxonomically and stratigraphically cleaned, spanning the end-Permian mass extinction from the Capitanian to the Anisian. Here we start with the Changhsingian subset, which contains ca. 12,800 coordinates and identifications for ca. 860 marine genera from the last stage of the Permian.
+
+The workshop dataset is provided only as an example for working with PBDB-structured occurrence records; formal analyses would be wise to vet downloaded data more rigorously, including revising taxonomy, time bin assignments, and environmental classifications. The `fossilbrush` package provides a palette of tools to help clean PBDB data.
+
+Run this file with the repository as the working directory so that the relative data path resolves.
+
+> **Already have the processed data?** If `pbdb_data` from Exercise 1 is still in your R session, with the palaeocoordinate columns `p_lng` and `p_lat`, skip the next chunk. The rotation chunk after it checks for those columns and only rotates if they are missing.
+
+```{r read-data}
+pbdb_data <- read.csv("PalAss2026workshop_data_EPME.csv")
+```
+
+Fossil occurrences should be analysed in their palaeogeographic positions, especially for a global, latitude-sensitive question like this one. As in Exercise 1, we rotate the modern coordinates to palaeocoordinates with `palaeoverse::palaeorotate()`, the PALEOMAP model (Scotese 2016), and the grid method, which adds the columns `p_lng` and `p_lat`. Note, this will take a few moments to run, and you need to be connected to the internet.
+
+```{r rotate-occurrences}
+if (!all(c("p_lng", "p_lat") %in% names(pbdb_data))) {
+  # as in Exercise 1: make sure no coordinates or ages are missing, then rotate
+  pbdb_data <- subset(pbdb_data, !is.na(lat))
+  pbdb_data <- subset(pbdb_data, !is.na(lng))
+  pbdb_data <- subset(pbdb_data, !is.na(age))
+  pbdb_data <- palaeorotate(occdf = pbdb_data,
+                            lng = "lng", lat = "lat",
+                            age = "age",
+                            model = "PALEOMAP",
+                            method = "grid")
+}
+# drop any occurrences that could not be rotated
+pbdb_data <- subset(pbdb_data, !is.na(p_lng) & !is.na(p_lat))
+
+xyCartes <- c("p_lng", "p_lat") # palaeocoordinates (longitude, latitude), used throughout
+
+chang <- pbdb_data[pbdb_data$stage == "Changhsingian", ]
+head(chang)
+nrow(chang)
+length(unique(chang$genus))
+```
+
+The latitude-longitude coordinates in the PBDB come from many different studies, which means the precision and accuracy vary across records. Fossils collected from the same locality may be reported with different coordinates due purely to different GPS equipment, mapping, or decimal rounding, for example. The spatial subsampling procedures below put great weight on the number of unique localities in a region, so it is important to avoid inflating the site number artificially.
+
+One standard way to smooth over slight discrepancies in occurrence positions is to convert point coordinates ('vector' spatial data) to grid cells ('raster' spatial data)[^1]. Effectively, one lays a web over a study region and records the position of polygons ('grid cells') in which points fall, rather than the original xy point coordinates. An additional advantage of raster over vector data is the tremendous increase in efficiency of spatial computations.
+
+[^1]: If vector and raster data are new concepts, a well-curated resource for learning the essentials of working with spatial data in R is [rspatial.org](https://rspatial.org/spatial/2-spatialdata.html).
+
+Palaeobiologists often convert abundance counts to binary presence-absence data for taxon occurrences in grid cells. This practice is especially common for PBDB data because abundance information is usually non-standard, if it is recorded at all. (Read below for further notes about duplicate taxon occurrences.)
+
+Many PBDB analyses are also global in extent, which makes the choice of [coordinate reference system](https://rspatial.org/spatial/6-crs.html) for the raster grid important. The areas and shapes of grid cells at the poles vs. the equator can differ widely with certain reference systems or map projections. The code below converts palaeolatitude-palaeolongitude coordinates to the Equal Earth reference system (`EPSG:8857`), an equal-area projection for world maps, so that every grid cell covers the same area wherever it falls on the globe. All subsequent calculations pass this projection to `divvy` through the `crs` argument. Another option of friendly raster grid system is the `icosa` package, developed by palaeobiologist Ádám Kocsis, which creates tessellations of pentagons and hexagons. The polygons are approximately equal in area and shape across the globe. The spatial resolution of the grid is controlled by arguments in the `hexagrid` function. Exercise 1 used `palaeoverse::bin_space()`, which bins points into hexagonal H3 cells at a coarser 500 km spacing for an overview; here we use a finer, 200 km square grid because the `divvy` site quotas below count grid cells.
+
+```{r rasterise}
+# initialise Equal Earth projected coordinates
+rWorld <- rast()
+prj <- 'EPSG:8857'
+rPrj <- project(rWorld, prj, res = 200000) # 200,000m is approximately 2 degrees
+values(rPrj) <- 1:ncell(rPrj)
+
+# coordinate column names for the target coordinate reference system
+# (xyCartes, the palaeocoordinate columns, was set above)
+xyCell   <- c('cellX','cellY')
+
+# retrieve coordinates of raster cell centroids
+llOccs <- vect(chang, geom = xyCartes, crs = 'epsg:4326')
+prjOccs <- project(llOccs, prj)
+chang$cell <- cells(rPrj, prjOccs)[,'cell']
+chang[, xyCell] <- xyFromCell(rPrj, chang$cell)
+```
+
+We can inspect the spatial distribution of data by converting occurrence points to `spatial features` (a class that contains coordinate system information) and plotting them against a palaeogeographic map. As in Exercise 1, we request coastlines from the GPlates Web Service with `rgplates::reconstruct()` and the PALEOMAP model, at the median age of the stage (this needs an internet connection). The map is drawn in the Equal Earth projection used for the analysis.
+
+```{r map-data, fig.cap="Occupied 200 km Equal Earth grid cells in the Changhsingian, on PALEOMAP coastlines reconstructed for the stage."}
+occUniq <- uniqify(chang, xyCell)
+ptsUniq <- st_as_sf(occUniq, coords = xyCell, crs = prj)
+
+chang_coast <- rgplates::reconstruct("coastlines",
+                                     age = median(chang$age),
+                                     model = "PALEOMAP")
+worldP <- ggplot() +
+  geom_sf(data = chang_coast, fill = land, color = coast, linewidth = 0.18) +
+  geom_sf(data = ptsUniq, shape =17, color = wsGradient[1]) +
+  coord_sf(crs = prj) +
+  labs(title = "Changhsingian occurrences are highly clustered",
+       subtitle = "One point per occupied 200 km Equal Earth grid cell")
+plot(worldP)
+```
+
+Changhsingian occurrences are highly clustered: South China dominates, with smaller clusters in Iran and Transcaucasia, Italy, the Himalaya and Salt Range, and Japan. This uneven geography is exactly the situation spatial subsampling is designed to handle.
+
+**Discuss:** Compare this map with the reconstructed maps from Exercise 1. If you compared the richness of South China with that of a sparsely sampled region, what would you be comparing?
+
+# 2. Subsampling examples
+
+`divvy` offers three approaches to spatially subsample data:
+
+- `cookies`: Imposes a radial constraint on the spatial bounds of a subsample and standardises area by rarefying the number of localities
+
+- `clustr`: Aggregates sites that are nearest neighbours (connecting them with a minimum spanning tree) to impose a maximum diameter on the spatial bounds of a subsample, and optionally rarefies localities
+
+- `bandit`: Rarefies the number of localities within bands of equal latitude
+
+## 2.1 Circular subsampling
+
+First let's apply circular subsampling, which both constrains the spatial bounds of a sample to a specified radius from a random start point and standardises the spatial area of a sample to a specified number of sites. (Recall that sites were allocated to equal-area polygons in the preceding section.) The radius (1500 km) and the numbers of sites (n = 12) and iterations (n = 500) are specified here to match the subsampling parameters in the global analysis of Antell et al. (2020). (We call `divvy::cookies()` with the package name because `divvyCompanion`, introduced in Section 4, contains a function of the same name that takes its radius in metres.)
+
+```{r circ-subsample}
+set.seed(1)
+circLocs <- divvy::cookies(dat = chang,
+                    xy = xyCell,
+                    iter = 500,
+                    nSite = 12,
+                    r = 1500, # radial distance in km
+                    weight = TRUE, # probabilistically aggregate subsampling sites
+                    crs = prj, # Equal Earth projection
+                    output = 'locs')
+length(circLocs)
+circLocs[[1]]
+```
+
+Subsamples are returned as elements in a `list` of length `iter`. If `output = "locs"` (default), each element is a `data.frame` of coordinates for the `nSite` sites included in a subsample. This output may be useful as an intermediate object on which to run custom functions that calculate ecological parameters of interest, for instance metrics of spatial connectedness among fossil sites. We can also use location output to explore where the subsample plots on our earlier map.
+
+```{r map-subsample, fig.cap="One circular subsample of 12 Changhsingian sites (orange)."}
+# over-plot the subsample locations
+smplPts <- st_as_sf(circLocs[[1]], coords = xyCell, crs = prj)
+worldP +
+  geom_sf(data = smplPts, shape = 17, color = wsOrange)
+```
+
+Now note that the first code chunk in this section set the `weight` argument of `cookies()` to `TRUE`. Weighting is designed to cluster subsample sites more compactly than random selection; that is, distant points will tend to be left out. Weighting is achieved by increasing the probability of drawing a site the closer it falls to the central occurrence point ('seed cell') in a given subsample. The seed cell is always included in weighted subsamples (but not necessarily in unweighted ones) and corresponds to the first row listed in the output. To visualize the weighted subsample method further, let's extract the seed location and manually plot the circular constraint around it.
+
+```{r count-pool-size, fig.cap="The 1500 km circular constraint around the seed cell of the subsample."}
+cntr <- smplPts[1,]
+# Equal Earth coordinates are in metres
+r <- 1500
+buf <- st_buffer(cntr, dist = r*1000)
+
+# over-plot subsample boundary region and included sites
+worldP +
+  geom_sf(data = smplPts, shape = 17, color = wsOrange) +
+  geom_sf(data = buf, fill = NA, linewidth = 1, color = wsOrange)
+```
+
+**Pause and predict:** How many grid cells do you think fall inside this circle? What would happen to the number of possible subsamples if the radius were 500 km?
+
+This inspection also reveals how many sites fall in the region from which the subsample of 12 was drawn.
+
+```{r tally-pool-size}
+inBuf <- st_intersects(ptsUniq, buf, sparse = FALSE)
+sum(inBuf)
+```
+
+As demonstrated above, the location-type output of `divvy` subsampling functions can be useful in certain cases; however, more often researchers will want to retrieve taxon records. Changing `output` from `"locs"` to `"full"`, each element of the returned object now contains the subset of occurrence rows from `chang` located at the sites in a subsample. This output will be useful for analysis in the final vignette section below.
+
+```{r circ-subsample-variation}
+set.seed(7)
+# same parameter values as above except for 'output'
+circOccs <- divvy::cookies(dat = chang,
+                    xy = xyCell,
+                    iter = 500,
+                    nSite = 12,
+                    r = 1500,
+                    weight = TRUE,
+                    crs = prj,
+                    output = 'full')
+head( circOccs[[8]] )
+```
+
+## 2.2 PBDB collections, references, and duplicate entries
+
+Data fed into `divvy` subsampling functions can contain duplicate taxon--location records, which are common from the collections-based format of PBDB data entry. For instance, the subsample output printed above may show the same genus more than once at the same coordinates, where it was recorded in different collections. In the previous section we standardised spatial dispersion and area, but at this point we could rarefy the number of collections or references, too, as a standardisation for sampling effort.
+
+The study that developed the circular buffer approach for regional subsampling (implemented with `cookies()`) avoided rarefying collections/references, as this step would be largely redundant with rarefying sites/raster grid cells (Antell et al. 2020). The number of PBDB reference counts for marine invertebrate occurrences correlates nearly perfectly with grid cell counts (Alroy et al. 2008). Applying rarefaction to both grid cells and collections or references would compress the distribution of observed values, which could reduce the statistical power of analysis and heighten the risk of overlooking a true biological signal (type 2 error).
+
+In contrast, the study that developed the nearest-neighbour subsampling approach (described below) rarefied collections within references, following Alroy (2014), but avoided rarefying sites/cells (Close et al. 2017). The richness estimation procedure involved drawing PBDB references, drawing up to three collections within each of those references, and evaluating only the taxon occurrences within those subsampled collections. The `divvy` diversity summary function (`sdSumry()`) and the most recent study to use nearest-neighbour subsamples (Close et al. 2020) call on the `iNEXT` implementation of coverage-based richness estimation, which ignores the PBDB collections/references data structure. Therefore, users wishing to rarefy collections and/or references should write custom richness estimation scripts or adapt Alroy's Perl scripts.
+
+To filter out duplicate taxon--location records from a dataset, thereby reducing object size and saving memory, `divvy` offers the `uniqify()` function. Compare the number of rows in `chang` before and after omitting duplicate occurrences.
+
+```{r unique-occs}
+changUniq <- uniqify(chang, taxVar = 'genus', xyCell)
+nrow(chang)
+nrow(changUniq)
+```
+
+## 2.3 Nearest-neighbour subsampling
+
+As mentioned in the preceding section, papers to date that analysed spatial subsamples constructed with the nearest-neighbour method constrained only the spatial dispersion and not cumulative area or number of sites (Close et al. 2017, 2020). For backwards compatibility with these originator publications, the `clustr()` function contains an option to turn off site rarefaction (argument `nSite = NULL`). However, depending on study design it may well be prudent to standardise the area/number of sites when using the nearest-neighbour method, as is mandated in the circular subsampling method. To set the site quota for either method, use the `nSite` argument.
+
+```{r mst-subsample}
+set.seed(2)
+nnLocs <- clustr(dat = chang,
+                 xy = xyCell,
+                 iter = 500,
+                 distMax = 3000, # diameter = 2x the circular radius set above
+                 nSite = 12,
+                 crs = prj
+                 )
+nnLocs[[1]]
+```
+
+If we skip site rarefaction and instead include all locations within a cluster of maximum diameter deterministically, a subsample built on a given starting location could include any number of sites above the minimum threshold (here, `nMin = 3`, the default).
+
+```{r mst-all-sites}
+set.seed(2)
+nnAllSites <- clustr(dat = chang,
+                     xy = xyCell,
+                     iter = 500,
+                     distMax = 3000, # diameter = 2x the circular radius set above
+                     nMin = 3,
+                     crs = prj
+                     )
+nrow( nnAllSites[[1]] )
+```
+
+## 2.4 Latitudinal subsampling
+
+Many biological and environmental variables of interest vary characteristically with latitude. Hence, depending on research question it may be exigent to control for latitudinal differences between items of comparison, e.g. occurrence data from a time step with predominantly low-latitude fossil localities vs. a time step with more mid-latitude localities.
+
+The `bandit()` function returns subsamples of a given site quota within latitudinal bands of a given bin resolution/width. Optionally, the function will ignore hemisphere differences and consider absolute latitude. The `iter` argument in `bandit()` specifies the number of subsamples to take within each band, rather than the total number globally. No subsamples are returned in bands containing fewer than `nSite` localities. Here we use 30-degree bands, which divide the globe evenly.
+
+```{r lat-subsample}
+bandLocs <- bandit(dat = chang,
+                   xy = xyCell,
+                   iter = 100, nSite = 12,
+                   bin = 30, # interval width in degrees
+                   crs = prj
+                   # ,absLat = TRUE # optional
+                   )
+nrow(bandLocs[[1]]) # number of sites in one subsampled band
+length(bandLocs) # number of subsamples, tallied across all bands
+unique(names(bandLocs)) # latitudinal degrees of subsampled intervals
+```
+
+# 3. Analysis on subsampled data
+
+The `sdSumry()` function returns a summary of the spatial characteristics of a dataset/subsample: number of unique locations, centroid coordinates, latitudinal range (degrees), great circle distance (km), and summed minimum spanning tree length (km) for occurrences. `sdSumry()` also tallies taxa in a sample and performs coverage-based rarefaction (if `quotaQ` supplied) and classical rarefaction (if `quotaN` supplied). Rarefied estimates are returned along with their associated 95% confidence interval (estimated by `iNEXT`).
+
+When coverage-based rarefaction is applied, the specified coverage level (`quotaQ`) should be appropriate for the estimated coverage of the original sample. Any requested quota greater than empirically available will require diversity extrapolation. `sdSumry()` returns the estimated sample coverage whenever coverage-based rarefaction is applied. Also note, homogeneous evenness is an underlying assumption for fair comparisons of coverage-based rarefaction diversity estimates. To help check this assumption, `sdSumry()` also returns Pielou's J evenness metric whenever coverage-based rarefaction is applied. Evenness metrics are an area of ongoing theoretical debate and methodological development in ecology, and the use of Pielou's J in `divvy` is a reflection of this metrics' widespread use rather than a singular endorsement. If J estimates vary widely between time intervals or other categories of comparison, it is worth investigating evenness differences in more nuanced detail, for instance by calculating a variety of metrics.
+
+Compare the summary data from the original dataset vs. a single spatial subsample. First consider the summary of spatial metrics. The geographic dispersion of Changhsingian occurrences is enormous, and this in itself indicates spatial standardisation is necessary to derive meaningful biological metrics. When we compare diversity estimates from the global vs. spatially-subsampled dataset, richness estimates are much higher for the global dataset, regardless of rarefaction method. This result demonstrates the species--area effect (Rosenzweig 1995), which we explore through time in Section 6: even when rarefaction is applied to the same quota or coverage level, diversity estimates are larger for datasets with greater spatial coverage, because rarefaction fails to control spatial turnover in diversity.
+
+```{r meta-data}
+unsamp <- sdSumry(dat = chang,
+                  taxVar = 'genus',
+                  collections = 'collection_no',
+                  xy = xyCell,
+                  quotaQ = 0.8, quotaN = 100,
+                  omitDom = TRUE,
+                  crs = prj)
+unsamp
+
+samp1 <- sdSumry(dat = circOccs[[1]],
+                 taxVar = 'genus',
+                 collections = 'collection_no',
+                 xy = xyCell,
+                 quotaQ = 0.8, quotaN = 100,
+                 omitDom = TRUE,
+                 crs = prj)
+samp1
+```
+
+Iterative spatial subsampling addresses this issue in that it can control for *beta* diversity in global occurrence datasets. Even though any individual subsample includes only a fraction of the total occurrences, all data can contribute to analyses through repeated subsampling. Ecological variables calculated on any given subsample are directly comparable to those from other subsamples on the same dataset or a comparison dataset (e.g. a different time step, such as the Induan immediately after the extinction). The code chunk below calculates summary statistics over all subsamples of Changhsingian occurrences: the median and interquartile range of the taxon count in a 1500 km-radius subsample, which can be interpreted loosely as primary regional variation in estimated palaeodiversity.
+
+```{r summary-over-subsamples}
+# warning - it's slow to rarefy diversity for hundreds of subsamples!
+# this code chunk skips it for quick demonstration purposes
+sampsMeta <- sdSumry(dat = circOccs,
+                     taxVar = 'genus',
+                     collections = 'collection_no',
+                     xy = xyCell,
+                     crs = prj
+                     )
+quantile(sampsMeta$nTax, c(0.25, 0.5, 0.75))
+```
+
+**Discuss:** Global Changhsingian richness is many times higher than the richness of any 1500 km subsample. Which of these numbers would you compare with the Induan, and why?
+
+# 4. Extended circular subsampling with divvyCompanion
+
+The `divvyCompanion` package builds on the circular subsampling approach of `cookies()` with two functions:
+
+- `rasterOccData`: Rasterises occurrence data in a single step and builds a matrix of user-defined seed points (subsample centroids)
+
+- `cookies2`: An expanded version of `cookies()` that can limit or eliminate overlap between subsampled regions, offers three new subsampling procedures, can return regions without subsampling, and accepts manually specified seed points
+
+`divvyCompanion` is hosted on GitHub and can be installed with the `remotes` package.
+
+```{r install-divvycompanion, eval=FALSE}
+library(remotes)
+install_github("PalaeoTom/divvyCompanion")
+```
+
+```{r load-divvycompanion}
+library(divvyCompanion)
+```
+
+Note that `divvyCompanion` also exports a function named `cookies()`, which masks the `divvy` version once the package is loaded. If you re-run code from the earlier sections after this point, call `divvy::cookies()` explicitly. Also note that **radii in `divvyCompanion` are given in metres**, rather than the kilometres used by `divvy::cookies()`.
+
+## 4.1 Rasterising occurrence data
+
+`rasterOccData()` wraps the rasterisation steps from Section 1 into a single function. It projects the coordinates (`EPSG:4326`) to the Equal Earth reference system (`EPSG:8857`), and writes the cell centroid coordinates and cell numbers to columns `cellX`, `cellY`, and `cell`. Its default coordinate columns are named for palaeocoordinates (`paleolng`, `paleolat`), so here we pass our column names through `xyCoords`.
+
+```{r rasteroccdata}
+changRast <- rasterOccData(occData = pbdb_data[pbdb_data$stage == "Changhsingian", ],
+                           res = 200000, # 200,000m is approximately 2 degrees
+                           occData.crs = 'EPSG:4326',
+                           raster.crs = prj, # Equal Earth projection
+                           xyCoords = xyCartes,
+                           xyCell = xyCell,
+                           uniqID = 'cell')
+head(changRast)
+```
+
+The cell assignments are identical to those produced manually in Section 1.
+
+```{r compare-rasterisation}
+identical(changRast$cell, chang$cell)
+```
+
+## 4.2 Using cookies2() in place of cookies()
+
+`cookies2()` takes the same core arguments as `cookies()`, plus `uniqID`, the column holding unique site identifiers (here, the raster cell numbers added above). The original weighted and unweighted procedures are available through the `rarefaction` argument (`"weightedDivvySites"` and `"divvySites"`, respectively), and setting the overlap threshold `oThreshold = 1` allows regions to overlap (see Section 4.3). The call below repeats the first circular subsample from Section 2.1, with the radius converted to metres.
+
+```{r cookies2-divvy-style}
+set.seed(1)
+circLocs2 <- cookies2(dat = changRast,
+                      xy = xyCell,
+                      uniqID = 'cell',
+                      iter = 500,
+                      nSite = 12,
+                      r = 1500000, # radial distance in metres
+                      rarefaction = 'weightedDivvySites',
+                      oThreshold = 1, # allow regions to overlap, as in cookies()
+                      crs = prj,
+                      output = 'locs')
+length(circLocs2)
+circLocs2[[1]]
+```
+
+As with `cookies()`, the output is a `list` of length `iter`, each element of which holds the `nSite` sites in a subsample.
+
+## 4.3 Limiting overlap between regions
+
+With `cookies()`, every site with at least `nSite` sites within radius `r` can seed a subsample, so neighbouring regions often share most of their sites. Data-rich areas, such as South China in the Changhsingian, seed many near-duplicate regions and are therefore subsampled far more often than sparsely sampled parts of the world. `cookies2()` can prune these overlapping radially constrained regions (RCRs) before subsampling, using three arguments:
+
+- `oThreshold`: The acceptable proportion of overlap between regions, from `0` (no overlap, the default) to `1`
+
+- `oType`: Whether overlap is measured as the proportion of shared sites (`"sites"`, the default and recommended option) or shared area (`"area"`)
+
+- `oPruningMode`: Whether the overlapping regions with the fewest occurrences are dropped first (`"maxOccs"`, the default), which retains fewer, data-rich regions, or those overlapping most with other regions are dropped first (`"minOverlap"`), which retains a greater number of less data-rich regions
+
+Setting `rarefaction = "none"` returns the viable regions without subsampling them, which makes it easy to see how these arguments affect the number of regions available for analysis. Each element of the output contains the sites of one region.
+
+```{r count-viable-regions}
+set.seed(3)
+# all viable regions, overlap permitted
+rcrAll <- cookies2(dat = changRast, xy = xyCell, uniqID = 'cell',
+                   nSite = 12, r = 1500000, crs = prj,
+                   rarefaction = 'none',
+                   oThreshold = 1)
+
+# spatially independent regions, keeping the most data-rich
+rcrMaxOccs <- cookies2(dat = changRast, xy = xyCell, uniqID = 'cell',
+                       nSite = 12, r = 1500000, crs = prj,
+                       rarefaction = 'none',
+                       oThreshold = 0, oType = 'sites',
+                       oPruningMode = 'maxOccs')
+
+# spatially independent regions, keeping as many as possible
+rcrMinOverlap <- cookies2(dat = changRast, xy = xyCell, uniqID = 'cell',
+                          nSite = 12, r = 1500000, crs = prj,
+                          rarefaction = 'none',
+                          oThreshold = 0, oType = 'sites',
+                          oPruningMode = 'minOverlap')
+
+length(rcrAll)
+length(rcrMaxOccs)
+length(rcrMinOverlap)
+```
+
+We can plot the sites of the spatially independent regions on our earlier map, with each region in a different colour.
+
+```{r map-independent-regions, fig.cap="Spatially independent (non-overlapping) Changhsingian cookies, one colour per cookie."}
+rcrPts <- do.call(rbind, lapply(seq_along(rcrMaxOccs), function(i)
+  data.frame(rcrMaxOccs[[i]][, xyCell], region = factor(i))))
+rcrPts <- st_as_sf(rcrPts, coords = xyCell, crs = prj)
+regionCols <- rep(c(wsOrange, wsPurple, wsGradient[2:5]), length.out = length(rcrMaxOccs))
+worldP +
+  geom_sf(data = rcrPts, aes(color = region), shape = 17, size = 2) +
+  scale_colour_manual(values = regionCols)
+```
+
+Comparing the region counts above with different values of `r`, `nSite`, and `oThreshold` is a quick way to find parameter values that suit a dataset before committing to a full subsampling run.
+
+**Take a deeper look:** Change `r` to 1000000 (1000 km) or `nSite` to 6 and rerun the chunk above. How many independent regions does the Changhsingian support now, and where are they?
+
+## 4.4 New subsampling procedures
+
+`cookies2()` adds three subsampling procedures inspired by classical occurrence rarefaction. Unlike `cookies()`, which draws `iter` subsamples from `iter` randomly chosen regions, these draw `iter` subsamples from *every* viable region. Combined with `oThreshold = 0`, this prevents occurrence-rich areas from being oversampled.
+
+- `rarefaction = "sites"`: Draws `nSite` sites without replacement from each region and returns all of their occurrences
+
+- `rarefaction = "occs"`: Draws `nOcc` occurrences with replacement from all sites in each region
+
+- `rarefaction = "sitesThenOccs"`: Draws `nSite` sites without replacement from each region, then draws `nOcc` occurrences with replacement from those sites
+
+The output is now a nested `list`: one element per viable region, each containing `iter` subsamples.
+
+```{r cookies2-new-rarefaction}
+set.seed(4)
+siteOccs <- cookies2(dat = changRast,
+                     xy = xyCell,
+                     uniqID = 'cell',
+                     iter = 100, # subsamples per region
+                     nSite = 12,
+                     nOcc = 100, # occurrences per subsample (if rarefying occurrences)
+                     r = 1500000,
+                     rarefaction = 'sitesThenOccs',
+                     oThreshold = 0,
+                     crs = prj,
+                     output = 'full')
+length(siteOccs) # number of regions
+length(siteOccs[[1]]) # number of subsamples in the first region
+head(siteOccs[[1]][[1]])
+```
+
+Because each region's subsamples are stored together, `sdSumry()` can be applied region by region, here returning the median number of taxa in each region's subsamples. These values are lower than those in Section 3 because each subsample is now also standardised to 100 occurrences.
+
+```{r summary-per-region}
+regionMeta <- lapply(siteOccs, function(reg)
+  sdSumry(dat = reg,
+          taxVar = 'genus',
+          collections = 'collection_no',
+          xy = xyCell,
+          crs = prj))
+sapply(regionMeta, function(x) median(x$nTax))
+```
+
+## 4.5 Manually specifying seed points
+
+By default, every populated site is assessed as a potential region centre. `cookies2()` also accepts user-defined seed points through the `seeding` argument, which is useful for testing whether particular regions can support subsampling. `rasterOccData()` builds the seed matrix when given the seed coordinates through `xyCoords1` and `xyCoords2`. To make sure the seeds are assigned to the same columns and grid as the occurrences, pass the rasterised data as `occData` and keep all other arguments the same as before.
+
+The seeds below are placed at the median position of Changhsingian occurrences from China, Iran, Italy, and Pakistan (the `cc` column holds country codes). Taking the positions from the data means the seeds are in palaeocoordinates whenever the occurrences are.
+
+```{r define-seeds}
+seedCountries <- c('CN', 'IR', 'IT', 'PK')
+seedLL <- t(sapply(seedCountries, function(cc)
+  apply(chang[chang$cc == cc, xyCartes], 2, median)))
+seedLL
+
+seeds <- rasterOccData(occData = changRast,
+                       xyCoords1 = seedLL[, 1], # longitudes
+                       xyCoords2 = seedLL[, 2], # latitudes
+                       res = 200000,
+                       occData.crs = 'EPSG:4326',
+                       raster.crs = prj,
+                       xyCoords = xyCartes,
+                       xyCell = xyCell,
+                       uniqID = 'cell')
+seeds[, c(xyCartes, xyCell, 'cell', 'id')]
+```
+
+Passing the seed matrix to `cookies2()` restricts the regions to those centred on these seeds. Any seed with fewer than `nSite` sites within the radius is dropped, as is any seeded region that overlaps another by more than `oThreshold`.
+
+```{r seeded-regions}
+seededRCRs <- cookies2(dat = changRast, xy = xyCell, uniqID = 'cell',
+                       nSite = 12, r = 1500000, crs = prj,
+                       seeding = seeds,
+                       rarefaction = 'none',
+                       oThreshold = 0)
+length(seededRCRs) # number of viable seeded regions
+sapply(seededRCRs, nrow) # number of sites in each region
+```
+
+As in Section 2.1, we can plot the circular constraint around each seed.
+
+```{r map-seeded-regions, fig.cap="Manually specified seed points and their 1500 km circular constraints."}
+seedPts <- st_as_sf(seeds, coords = xyCell, crs = prj)
+seedBuf <- st_buffer(seedPts, dist = 1500000)
+worldP +
+  geom_sf(data = seedPts, shape = 4, size = 3, color = wsPurple) +
+  geom_sf(data = seedBuf, fill = NA, linewidth = 1, color = wsPurple)
+```
+
+The same seed matrix can be passed to any of the subsampling procedures above, so the same regions can be resampled under different values of `r`, `nSite`, or `rarefaction`, or in a different stage, such as the Induan, to compare the same regions before and after the extinction.
+
+# 5. From one stage to the end-Permian mass extinction
+
+So far we have worked with a single stage. We now return to the full dataset and apply the same tools to all six stages spanning the extinction: the Capitanian, Wuchiapingian, and Changhsingian (Permian), and the Induan, Olenekian, and Anisian (Triassic).
+
+## 5.1 Stages and rasterisation
+
+We order the stages from oldest to youngest and assign each a colour from the workshop gradient, so the Permian stages are blue and the Triassic stages orange.
+
+```{r stages}
+stageAges <- sort(tapply(pbdb_data$age, pbdb_data$stage, mean), decreasing = TRUE)
+stages    <- names(stageAges)
+pbdb_data$stage <- factor(pbdb_data$stage, levels = stages)
+table(pbdb_data$stage)
+
+stageCols <- setNames(colorRampPalette(wsGradient)(length(stages)), stages)
+PTBage   <- 251.9 # age (Ma) of the Permian-Triassic boundary, marked on time-series plots
+```
+
+As in Section 4.1, `rasterOccData()` assigns every occurrence to a 200 km Equal Earth grid cell, using the palaeocoordinates of each stage. We then keep one record per genus per grid cell *within each stage* using `uniqify()` (Section 2.2), and split the data into a list with one element per stage. Richness counts are unaffected because a genus is only counted once per site anyway, but the smaller objects make subsampling much faster.
+
+```{r rasterise-all-stages}
+pbdb_data <- rasterOccData(occData = pbdb_data,
+                      res = 200000,
+                      occData.crs = 'EPSG:4326',
+                      raster.crs = prj,
+                      xyCoords = xyCartes,
+                      xyCell = xyCell,
+                      uniqID = 'cell')
+
+stageList <- lapply(split(pbdb_data, pbdb_data$stage), uniqify, taxVar = 'genus', xy = xyCell)
+sapply(stageList, nrow) # unique genus-cell records per stage
+```
+
+## 5.2 Mapping the data through time
+
+To see how the geographic footprint of the fossil record changes across the extinction, we map the occupied grid cells in each stage. As in Exercise 1, we request coastlines for the median age of each stage in a single `rgplates::reconstruct()` call; here they are drawn in the Equal Earth projection.
+
+```{r map-stages, fig.height=7, fig.cap="Occupied grid cells in each stage on reconstructed coastlines."}
+cellPts <- unique(do.call(rbind, lapply(stages, function(s)
+  data.frame(stage = s, stageList[[s]][, c('cell', xyCell)]))))
+cellPts$stage <- factor(cellPts$stage, levels = stages)
+cellSf <- st_as_sf(cellPts, coords = xyCell, crs = prj)
+
+# coastlines at the median age of each stage (as in Exercise 1)
+stage_ages <- data.frame(
+  stage = stages,
+  map_age = vapply(stages, function(stage_name) {
+    median(pbdb_data$age[pbdb_data$stage == stage_name], na.rm = TRUE)
+  }, numeric(1))
+)
+coastline_list <- rgplates::reconstruct(
+  "coastlines",
+  age = stage_ages$map_age,
+  model = "PALEOMAP",
+  listout = TRUE
+)
+names(coastline_list) <- stages
+for (i in seq_along(coastline_list)) {
+  coastline_list[[i]]$stage <- stages[i]
+}
+paleo_coast <- do.call(rbind, coastline_list)
+paleo_coast$stage <- factor(paleo_coast$stage, levels = stages)
+
+worldBase <- ggplot() +
+  geom_sf(data = paleo_coast, fill = land, color = coast, linewidth = 0.18) +
+  coord_sf(crs = prj)
+
+worldBase +
+  geom_sf(data = cellSf, aes(colour = stage), shape = 17, size = 1) +
+  scale_colour_manual(values = stageCols, guide = "none") +
+  facet_wrap(~ stage, ncol = 2) +
+  labs(title = "The sampled footprint changes across the extinction",
+       subtitle = "Occupied 200 km Equal Earth grid cells on reconstructed coastlines for each stage")
+```
+
+# 6. The sampling footprint and the species--area effect
+
+## 6.1 Global diversity and spatial extent through time
+
+Applying `sdSumry()` (Section 3) to each stage in turn gives the 'global' (unsubsampled) picture: the number of genera, and the number of grid cells, MST length, and latitudinal range of the sampled area.
+
+```{r global-summary}
+globalSumry <- do.call(rbind, lapply(stages, function(s) {
+  out <- sdSumry(dat = pbdb_data[pbdb_data$stage == s, ],
+                 taxVar = 'genus',
+                 collections = 'collection_no',
+                 xy = xyCell,
+                 crs = prj)
+  data.frame(stage = s, age = stageAges[[s]], out)
+}))
+globalSumry$stage <- factor(globalSumry$stage, levels = stages)
+globalSumry[, c('stage', 'nColl', 'nOcc', 'nLoc', 'latRange', 'minSpanTree', 'nTax')]
+```
+
+Plotting these side by side shows that genus richness is not the only thing that changes across the extinction. The number of grid cells, the MST length, and the latitudinal range of the sampled area all vary from stage to stage.
+
+```{r global-through-time, fig.height=6, fig.cap="Global richness and the spatial extent of sampling through time. The dashed line marks the Permian-Triassic boundary."}
+footMetrics <- c(nTax = "Genus richness", nLoc = "Occupied grid cells",
+                 minSpanTree = "MST length (km)", latRange = "Latitudinal range (degrees)")
+footLong <- do.call(rbind, lapply(names(footMetrics), function(m)
+  data.frame(stage = globalSumry$stage, age = globalSumry$age,
+             metric = footMetrics[[m]], value = globalSumry[[m]])))
+footLong$metric <- factor(footLong$metric, levels = footMetrics)
+
+ggplot(footLong, aes(x = age, y = value)) +
+  geom_vline(xintercept = PTBage, linetype = "dashed", colour = wsPurple) +
+  geom_line(colour = wsGradient[1]) +
+  geom_point(aes(fill = stage), shape = 21, size = 3) +
+  scale_fill_manual(values = stageCols) +
+  scale_x_reverse() +
+  facet_wrap(~ metric, scales = "free_y", ncol = 2) +
+  labs(title = "Richness and sampled area change together",
+       subtitle = "Global (unsubsampled) values for each stage",
+       x = "Age (Ma)", y = NULL, fill = "Stage")
+```
+
+## 6.2 More area, more taxa
+
+One of the most general patterns in ecology is that larger areas contain more species (Rosenzweig 1995). In the fossil record, the 'area' is the part of the world that happens to be sampled, and it changes through time for reasons unrelated to biology. If the number of occupied grid cells changes between stages, raw global richness will change with it.
+
+Across stages, richness tracks the number of occupied grid cells.
+
+```{r cells-vs-richness, fig.cap="Global genus richness against the number of occupied grid cells. Each point is one stage."}
+ggplot(globalSumry, aes(x = nLoc, y = nTax)) +
+  geom_smooth(method = "lm", formula = y ~ x, colour = wsOrange, fill = wsOrange, alpha = 0.2) +
+  geom_point(aes(fill = stage), shape = 21, size = 4) +
+  geom_text(aes(label = stage), vjust = -1.2, size = 3) +
+  scale_fill_manual(values = stageCols, guide = "none") +
+  labs(title = "Stages with more occupied cells record more genera",
+       subtitle = "A descriptive comparison across six stages",
+       x = "Number of occupied grid cells", y = "Genus richness")
+
+cor.test(globalSumry$nLoc, globalSumry$nTax)
+```
+
+With only six stages, a correlation like this is easy to over-interpret. A stronger demonstration is to hold the time interval constant and vary the area. Within each stage, we draw random sets of grid cells of increasing size and count the genera they contain. Every one of these sampled-area accumulation curves rises, so any difference in the number of cells sampled between two stages will translate into a difference in raw richness.
+
+```{r cell-accumulation, fig.cap="Genus richness in random sets of grid cells of increasing size, within each stage."}
+set.seed(10)
+cellCurve <- do.call(rbind, lapply(stages, function(s) {
+  dat     <- stageList[[s]]
+  cellIDs <- unique(dat$cell)
+  nCells  <- unique(round(exp(seq(log(5), log(length(cellIDs)), length.out = 15))))
+  do.call(rbind, lapply(nCells, function(n) {
+    rich <- replicate(50, {
+      pick <- sample(cellIDs, n)
+      length(unique(dat$genus[dat$cell %in% pick]))
+    })
+    data.frame(stage = s, nCells = n, richness = mean(rich))
+  }))
+}))
+cellCurve$stage <- factor(cellCurve$stage, levels = stages)
+
+ggplot(cellCurve, aes(x = nCells, y = richness, colour = stage)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 1.5) +
+  scale_colour_manual(values = stageCols) +
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(title = "Richness rises with sampled area in every stage",
+       subtitle = "Mean of 50 random draws of grid cells within each stage",
+       x = "Number of grid cells sampled (log scale)",
+       y = "Genus richness (log scale)", colour = "Stage")
+```
+
+The slope of each curve on log-log axes is the exponent *z* of the classic species--area power law (S = cA^z^). It summarises how quickly richness accumulates with area, and is related to how much taxonomic composition turns over between sites (beta diversity).
+
+```{r species-area-slope}
+sapply(split(cellCurve, cellCurve$stage), function(d)
+  unname(coef(lm(log(richness) ~ log(nCells), data = d))[2]))
+```
+
+**Discuss:** If the Induan has fewer occupied grid cells than the Changhsingian, how much of the raw drop in richness might reflect area rather than extinction?
+
+The lesson for the rest of this exercise is that raw global richness confounds diversity with the size of the sampling footprint. As Section 3 showed for the Changhsingian, rarefying occurrences does not solve this, because rarefaction controls sample size but not spatial turnover (Antell et al. 2020, 2024). Spatial subsampling does: it compares regions of the same size and shape.
+
+# 7. Circular subsampling through time
+
+## 7.1 How many cookies? Radius and site quota
+
+A site can seed a cookie if at least `nSite` sites (including itself) fall within radius `r` of it (Section 2.1). The number of possible cookies therefore depends on both settings, and on how densely each stage is sampled. Because this rule only needs the distances between sites, we can count the possible cookies for many settings quickly, without subsampling.
+
+```{r count-cookies-function}
+# number of sites with at least nSite sites within r km (the cookies() seeding rule)
+countCookies <- function(dat, r, nSite) {
+  sites <- uniqify(dat, xy = xyCell)
+  d <- as.matrix(dist(sites[, xyCell])) # Equal Earth distances in metres
+  sum(rowSums(d <= r * 1000) >= nSite)
+}
+countCookies(stageList[["Changhsingian"]], r = 1500, nSite = 12)
+```
+
+Now we count the possible cookies in every stage for a range of radii and site quotas.
+
+```{r cookie-settings}
+cookieGrid <- expand.grid(stage = stages,
+                          r = c(500, 1000, 1500, 2000), # km
+                          nSite = c(6, 12, 18),
+                          stringsAsFactors = FALSE)
+cookieGrid$nCookies <- mapply(function(s, r, n) countCookies(stageList[[s]], r, n),
+                              cookieGrid$stage, cookieGrid$r, cookieGrid$nSite)
+cookieGrid$age   <- stageAges[cookieGrid$stage]
+cookieGrid$stage <- factor(cookieGrid$stage, levels = stages)
+head(cookieGrid)
+```
+
+```{r cookies-through-time, fig.height=4, fig.cap="Number of possible cookies per stage for different radii and site quotas."}
+ggplot(cookieGrid, aes(x = age, y = nCookies, colour = factor(r), group = r)) +
+  geom_vline(xintercept = PTBage, linetype = "dashed", colour = wsPurple) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_colour_manual(values = colorRampPalette(wsGradient)(4), name = "Radius (km)") +
+  scale_x_reverse() +
+  facet_wrap(~ nSite, labeller = label_both) +
+  labs(title = "How many cookies can each stage support?",
+       subtitle = "Possible cookies for different radii (colours) and site quotas (panels)",
+       x = "Age (Ma)", y = "Number of possible cookies")
+```
+
+Small cookies with high site quotas can only be placed in the most densely sampled regions, and in sparsely sampled stages there may be none at all. Large cookies are easier to fill but standardise area more coarsely. Choosing `r` and `nSite` is a trade-off between spatial standardisation and the number of stages and regions that can be analysed. Here we continue with a radius (`r`) of 1500 km and `nSite = 12`.
+
+**Pause and predict:** Before running the next section, which stages do you expect to support the fewest non-overlapping cookies?
+
+## 7.2 Overlapping and non-overlapping cookies through time
+
+As in Section 4.3, `cookies2()` with `rarefaction = "none"` and `oThreshold = 0` returns the sites of each spatially independent cookie. `cookies2()` stops with an error if a stage has no viable cookies, so we wrap the call in `tryCatch()` and return an empty list instead.
+
+```{r independent-cookies}
+set.seed(3)
+indCookies <- lapply(stages, function(s)
+  tryCatch(cookies2(dat = stageList[[s]], xy = xyCell, uniqID = 'cell',
+                    nSite = 12, r = 1500000, # radius in metres
+                    crs = prj,
+                    rarefaction = 'none',
+                    oThreshold = 0, oType = 'sites', oPruningMode = 'maxOccs'),
+           error = function(e) list()))
+names(indCookies) <- stages
+
+cookieCounts <- data.frame(stage = factor(stages, levels = stages),
+                           age = stageAges,
+                           overlapping = sapply(stages, function(s) countCookies(stageList[[s]], 1500, 12)),
+                           independent = lengths(indCookies))
+cookieCounts
+```
+
+```{r cookie-counts-plot, fig.cap="Overlapping and non-overlapping cookies per stage (r = 1500 km, 12 sites)."}
+countLong <- rbind(
+  data.frame(cookieCounts[, c('stage', 'age')], type = "All possible (overlapping)",
+             n = cookieCounts$overlapping),
+  data.frame(cookieCounts[, c('stage', 'age')], type = "Non-overlapping",
+             n = cookieCounts$independent))
+
+ggplot(countLong, aes(x = stage, y = n, fill = type)) +
+  geom_col(position = "dodge", width = 0.7) +
+  scale_fill_manual(values = c(wsGradient[2], wsOrange)) +
+  labs(title = "Most possible cookies overlap",
+       subtitle = "Overlapping vs spatially independent cookies in each stage",
+       x = NULL, y = "Number of cookies (r = 1500 km, 12 sites)", fill = NULL) +
+  theme(legend.position = "bottom")
+```
+
+Mapping the non-overlapping cookies shows where the spatially independent regions sit in each stage, with each cookie's sites in a different colour.
+
+```{r map-cookies-through-time, fig.height=7, fig.cap="Non-overlapping cookies in each stage. Grey points are sites outside any cookie."}
+regPts <- do.call(rbind, lapply(stages, function(s) {
+  regs <- indCookies[[s]]
+  if (length(regs) == 0) return(NULL)
+  do.call(rbind, lapply(seq_along(regs), function(i)
+    data.frame(stage = s, cookie = paste0("C", i), regs[[i]][, xyCell])))
+}))
+regPts$stage <- factor(regPts$stage, levels = stages)
+regSf <- st_as_sf(regPts, coords = xyCell, crs = prj)
+
+cookieIDs  <- unique(regPts$cookie)
+cookieCols <- setNames(rep(c(wsGradient, wsPurple, wsOrange), length.out = length(cookieIDs)),
+                       cookieIDs)
+
+worldBase +
+  geom_sf(data = cellSf, colour = "grey60", shape = 17, size = 0.6) +
+  geom_sf(data = regSf, aes(colour = cookie), shape = 17, size = 1.4) +
+  scale_colour_manual(values = cookieCols, guide = "none") +
+  facet_wrap(~ stage, ncol = 2)
+```
+
+## 7.3 Richness within cookies through time
+
+We now compare two ways of estimating richness within cookies in each stage:
+
+- **Overlapping cookies** (`divvy::cookies()`, Section 2.1): `iter` subsamples, each drawn from a randomly chosen cookie, so densely sampled regions contribute more subsamples
+
+- **Non-overlapping cookies** (`cookies2()` with `rarefaction = "sites"` and `oThreshold = 0`, Section 4.4): `iter` subsamples drawn from *every* spatially independent cookie, summarised as the median richness of each cookie, so every region counts once
+
+Because `divvyCompanion` is loaded, we call `divvy::cookies()` explicitly.
+
+```{r cookie-richness-overlapping}
+set.seed(5)
+richOver <- do.call(rbind, lapply(stages, function(s) {
+  subs <- tryCatch(divvy::cookies(dat = stageList[[s]], xy = xyCell,
+                                  iter = 200, nSite = 12, r = 1500,
+                                  weight = TRUE, crs = prj, output = 'full'),
+                   error = function(e) NULL)
+  if (is.null(subs)) return(NULL)
+  meta <- sdSumry(dat = subs, taxVar = 'genus', xy = xyCell, crs = prj)
+  data.frame(stage = s, richness = meta$nTax)
+}))
+```
+
+```{r cookie-richness-independent}
+set.seed(4)
+richInd <- do.call(rbind, lapply(stages, function(s) {
+  subs <- tryCatch(cookies2(dat = stageList[[s]], xy = xyCell, uniqID = 'cell',
+                            iter = 100, # subsamples per cookie
+                            nSite = 12, r = 1500000, crs = prj,
+                            rarefaction = 'sites', oThreshold = 0,
+                            output = 'full'),
+                   error = function(e) NULL)
+  if (is.null(subs)) return(NULL)
+  data.frame(stage = s, cookie = seq_along(subs),
+             richness = sapply(subs, function(reg)
+               median(sdSumry(dat = reg, taxVar = 'genus', xy = xyCell, crs = prj)$nTax)))
+}))
+```
+
+```{r cookie-richness-plot, fig.cap="Genus richness within overlapping and non-overlapping cookies in each stage."}
+richCookies <- rbind(
+  data.frame(stage = richOver$stage, method = "Overlapping cookies (divvy::cookies)",
+             richness = richOver$richness),
+  data.frame(stage = richInd$stage, method = "Non-overlapping cookies (cookies2)",
+             richness = richInd$richness))
+richCookies$stage <- factor(richCookies$stage, levels = stages)
+
+ggplot(richCookies, aes(x = stage, y = richness, fill = method)) +
+  geom_boxplot(outlier.shape = NA, width = 0.7, position = position_dodge(0.8)) +
+  geom_point(aes(colour = method), size = 1, alpha = 0.4,
+             position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8)) +
+  scale_fill_manual(values = c(wsGradient[2], wsOrange)) +
+  scale_colour_manual(values = c(wsGradient[1], wsPurple), guide = "none") +
+  labs(title = "Richness within cookies through time",
+       subtitle = "Overlapping subsamples vs one median per independent cookie",
+       x = NULL, y = "Genus richness per cookie (12 sites, 1500 km)", fill = NULL) +
+  theme(legend.position = "bottom")
+```
+
+The overlapping boxes summarise hundreds of subsamples, many of which come from the same few data-rich regions. The non-overlapping boxes summarise one value per independent region, so they are based on fewer points but give each region equal weight.
+
+# 8. Nearest-neighbour (MST) subsampling through time
+
+As in Section 2.3, `clustr()` builds subsamples by aggregating nearest-neighbour sites up to a maximum diameter (`distMax`, km). We use a 3000 km diameter, twice the cookie radius, and rarefy each cluster to 12 sites so the results are comparable with the cookies.
+
+```{r mst-through-time}
+set.seed(6)
+richMST <- do.call(rbind, lapply(stages, function(s) {
+  subs <- tryCatch(clustr(dat = stageList[[s]], xy = xyCell,
+                          iter = 200,
+                          distMax = 3000, # diameter = 2x the circular radius
+                          nSite = 12,
+                          crs = prj, output = 'full'),
+                   error = function(e) NULL)
+  if (is.null(subs)) return(NULL)
+  meta <- sdSumry(dat = subs, taxVar = 'genus', xy = xyCell, crs = prj)
+  data.frame(stage = s, richness = meta$nTax, mst = meta$minSpanTree)
+}))
+richMST$stage <- factor(richMST$stage, levels = stages)
+head(richMST)
+```
+
+Because `sdSumry()` also returns the MST length of each subsample, we can check that the spatial extent of the subsamples stays similar from stage to stage, unlike the global MST lengths in Section 6.1.
+
+```{r mst-plot, fig.height=4, fig.cap="Richness and MST length of nearest-neighbour subsamples in each stage."}
+mstLong <- rbind(
+  data.frame(stage = richMST$stage, metric = "Genus richness", value = richMST$richness),
+  data.frame(stage = richMST$stage, metric = "MST length of subsample (km)", value = richMST$mst))
+
+ggplot(mstLong, aes(x = stage, y = value, fill = stage)) +
+  geom_boxplot(outlier.shape = NA, width = 0.6) +
+  geom_jitter(width = 0.15, size = 0.8, alpha = 0.3, colour = "grey30") +
+  scale_fill_manual(values = stageCols, guide = "none") +
+  facet_wrap(~ metric, scales = "free_y") +
+  labs(title = "Nearest-neighbour subsamples through time",
+       subtitle = "12-site clusters with a maximum diameter of 3000 km",
+       x = NULL, y = NULL) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+# 9. Latitudinal subsampling through time
+
+As in Section 2.4, `bandit()` returns subsamples of a given site quota within latitudinal bands, and no subsamples are returned in bands with fewer than `nSite` sites. The latitudinal distribution of fossil sites changes from stage to stage (Section 5.2), so some bands can only be subsampled in some stages.
+
+```{r lat-through-time}
+set.seed(7)
+richBand <- do.call(rbind, lapply(stages, function(s) {
+  subs <- tryCatch(bandit(dat = stageList[[s]], xy = xyCell,
+                          iter = 50, nSite = 12,
+                          bin = 30, # band width in degrees
+                          crs = prj, output = 'full'),
+                   error = function(e) NULL)
+  if (is.null(subs)) return(NULL)
+  meta <- sdSumry(dat = subs, taxVar = 'genus', xy = xyCell, crs = prj)
+  data.frame(stage = s, band = names(subs), richness = meta$nTax)
+}))
+richBand$stage <- factor(richBand$stage, levels = stages)
+bandLevels <- unique(richBand$band)
+bandLevels <- bandLevels[order(as.numeric(sub("^\\[(-?[0-9.]+),.*$", "\\1", bandLevels)))]
+richBand$band <- factor(richBand$band, levels = bandLevels)
+table(richBand$stage, richBand$band) / 50 # which bands could be subsampled in each stage
+```
+
+A heat map of the median richness in each band and stage shows where, and when, subsampled diversity changes. Empty cells are band-stage combinations with too few sites to subsample.
+
+```{r lat-plot, fig.height=4, fig.cap="Median subsampled richness in each 30-degree palaeolatitudinal band and stage."}
+bandMed <- aggregate(richness ~ stage + band, data = richBand, FUN = median)
+
+ggplot(bandMed, aes(x = stage, y = band, fill = richness)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = round(richness)), size = 3.5) +
+  scale_fill_gradientn(colours = wsGradient) +
+  labs(title = "Subsampled richness by palaeolatitude",
+       subtitle = "Median richness of 12-site subsamples; blank cells could not be subsampled",
+       x = NULL, y = "Palaeolatitudinal band (degrees)", fill = "Median\nrichness")
+```
+
+
+**Discuss:** What are the potential limitations of the latitudinal binning compared to MST and Cookie subsampling?
+
+# 10. Global vs subsampled diversity across the extinction
+
+We can now set the global (unsubsampled) richness of each stage alongside the median richness from each subsampling method.
+
+```{r compare-methods}
+medBy <- function(df) tapply(df$richness, factor(df$stage, levels = stages), median)
+
+compare <- data.frame(stage = factor(stages, levels = stages),
+                      age = stageAges,
+                      "Global (raw)"             = globalSumry$nTax,
+                      "Cookies, overlapping"     = medBy(richOver),
+                      "Cookies, non-overlapping" = medBy(richInd),
+                      "MST clusters"             = medBy(richMST),
+                      "Latitudinal bands"        = medBy(richBand),
+                      check.names = FALSE)
+compare
+```
+
+Raw global richness is several times higher than any subsampled estimate, so we plot richness on a log scale to show every method on the same axes.
+
+```{r compare-plot, fig.height=5, fig.cap="Global and subsampled genus richness through time (log scale)."}
+methods <- names(compare)[-(1:2)]
+compLong <- do.call(rbind, lapply(methods, function(m)
+  data.frame(stage = compare$stage, age = compare$age, method = m, richness = compare[[m]])))
+compLong$method <- factor(compLong$method, levels = methods)
+
+methodCols <- c("Global (raw)"             = wsPurple,
+                "Cookies, overlapping"     = wsGradient[2],
+                "Cookies, non-overlapping" = wsOrange,
+                "MST clusters"             = wsGradient[1],
+                "Latitudinal bands"        = wsGradient[3])
+
+ggplot(compLong, aes(x = age, y = richness, colour = method)) +
+  geom_vline(xintercept = PTBage, linetype = "dashed", colour = "grey40") +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_colour_manual(values = methodCols) +
+  scale_x_reverse() +
+  scale_y_log10() +
+  labs(title = "Global and subsampled richness across the extinction",
+       subtitle = "Median genus richness for each subsampling method; global richness is unsubsampled",
+       x = "Age (Ma)", y = "Genus richness", colour = NULL) +
+  theme(legend.position = "bottom")
+```
+
+Finally, we can compare the apparent magnitude of the extinction, the percentage change in richness from the Changhsingian to the Induan, under each method.
+
+```{r extinction-magnitude}
+pChange <- unlist(compare[compare$stage == "Induan", methods]) /
+  unlist(compare[compare$stage == "Changhsingian", methods]) - 1
+round(100 * pChange, 1)
+```
+
+Raw global richness falls by about 63% across the boundary (863 genera in the Changhsingian to 319 in the Induan), but Section 6 showed that the sampled area changes across the boundary too. Subsampled estimates hold area constant, so differences between the raw and subsampled declines indicate how much of the raw signal reflects the changing footprint of the fossil record rather than biology. Differences among the subsampled methods reflect what each controls: cookies and MST clusters standardise regional area, non-overlapping cookies also stop data-rich regions dominating, and latitudinal bands control for where on the globe samples come from.
+
+**Discuss:** Do all methods agree on the magnitude of the extinction? Which method would you trust most for a global comparison, and what does each one leave uncontrolled?
+
+
+# 11. One region through time: South China
+
+The maps in Section 7.2 show that one region, South China, holds a spatially independent cookie in every stage. That gives us a rare opportunity: rather than comparing different sets of regions from stage to stage, we can follow the *same* region through the extinction and compare its spatially standardised diversity with global diversity.
+
+South China moved between stages, so we place the cookie on the palaeoposition of South China in each stage. We take the occurrences that fall within the present-day outline of the South China block (approximately 102--123°E, 20--34°N) and use the median of their palaeocoordinates as the seed. Because these come from the same rotation as the rest of the data, the seed moves with the block.
+
+```{r south-china-seeds}
+# approximate present-day extent of the South China block
+scBox <- c(xmin = 102, xmax = 123, ymin = 20, ymax = 34)
+inSC  <- pbdb_data$lng >= scBox["xmin"] & pbdb_data$lng <= scBox["xmax"] &
+  pbdb_data$lat >= scBox["ymin"] & pbdb_data$lat <= scBox["ymax"]
+
+scSeedLL <- do.call(rbind, lapply(stages, function(s) {
+  sel <- inSC & pbdb_data$stage == s
+  data.frame(stage = s,
+             p_lng = median(pbdb_data$p_lng[sel]),
+             p_lat = median(pbdb_data$p_lat[sel]),
+             nOcc  = sum(sel))
+}))
+scSeedLL
+
+# one seed matrix per stage, on the same Equal Earth grid as the data (as in Section 4.5)
+scSeeds <- lapply(stages, function(s)
+  rasterOccData(occData = stageList[[s]],
+                xyCoords1 = scSeedLL$p_lng[scSeedLL$stage == s],
+                xyCoords2 = scSeedLL$p_lat[scSeedLL$stage == s],
+                res = 200000,
+                occData.crs = 'EPSG:4326',
+                raster.crs = prj,
+                xyCoords = xyCartes,
+                xyCell = xyCell,
+                uniqID = 'cell'))
+names(scSeeds) <- stages
+```
+
+```{r south-china-map, fig.height=7, fig.cap="The seeded 1500 km South China cookie in each stage (orange). Grey points are all occupied grid cells."}
+scSeedSf <- do.call(rbind, lapply(stages, function(s)
+  st_sf(stage = s, geometry = st_geometry(st_as_sf(scSeeds[[s]], coords = xyCell, crs = prj)))))
+scSeedSf$stage <- factor(scSeedSf$stage, levels = stages)
+scBuf <- st_buffer(scSeedSf, dist = 1500000)
+
+worldBase +
+  geom_sf(data = cellSf, colour = "grey60", shape = 17, size = 0.6) +
+  geom_sf(data = scBuf, fill = alpha(wsOrange, 0.15), colour = wsOrange, linewidth = 0.8) +
+  geom_sf(data = scSeedSf, shape = 4, size = 2, colour = wsOrange) +
+  facet_wrap(~ stage, ncol = 2) +
+  labs(title = "Following South China through the extinction",
+       subtitle = "A 1500 km cookie seeded on the palaeoposition of South China in each stage")
+```
+
+Passing each stage's seed to `cookies2()` returns that single region. With `rarefaction = "none"` we get all of its sites, and with `rarefaction = "sites"` we draw 100 subsamples of 12 sites. If South China has fewer than 12 sites in a stage, that stage is skipped.
+
+```{r south-china-subsample}
+scCookie <- function(s, ...) {
+  tryCatch(cookies2(dat = stageList[[s]], xy = xyCell, uniqID = 'cell',
+                    seeding = scSeeds[[s]],
+                    nSite = 12, r = 1500000, crs = prj,
+                    oThreshold = 0, output = 'full', ...),
+           error = function(e) list())
+}
+
+# all sites in the South China cookie
+scRegion <- lapply(stages, scCookie, rarefaction = 'none')
+names(scRegion) <- stages
+
+# 100 subsamples of 12 sites from the South China cookie
+set.seed(8)
+scSubs <- lapply(stages, scCookie, rarefaction = 'sites', iter = 100)
+names(scSubs) <- stages
+
+scRich <- do.call(rbind, lapply(stages, function(s) {
+  if (length(scSubs[[s]]) == 0) return(NULL)
+  meta <- sdSumry(dat = scSubs[[s]][[1]], taxVar = 'genus', xy = xyCell, crs = prj)
+  data.frame(stage = s, richness = meta$nTax)
+}))
+scRich$stage <- factor(scRich$stage, levels = stages)
+
+scSumry <- data.frame(
+  stage    = factor(stages, levels = stages),
+  age      = stageAges,
+  global   = globalSumry$nTax,
+  scSites  = sapply(scRegion, function(x) if (length(x)) length(unique(x[[1]]$cell)) else NA),
+  scRaw    = sapply(scRegion, function(x) if (length(x)) length(unique(x[[1]]$genus)) else NA),
+  scMedian = as.vector(tapply(scRich$richness, scRich$stage, median)))
+scSumry
+```
+
+We now plot the genus richness of each series directly. Global richness is much higher than richness within a single region, so the y-axis uses a log scale (the values themselves are not transformed). The error bars on the subsampled South China series show the interquartile range of the 100 subsamples.
+
+```{r south-china-plot, fig.cap="Global richness and South China richness through time (log scale). Error bars show the interquartile range of the 12-site subsamples."}
+scSeries <- c(global   = "Global (all data)",
+              scRaw    = "South China cookie (all sites)",
+              scMedian = "South China cookie (12-site subsamples)")
+scLong <- do.call(rbind, lapply(names(scSeries), function(m)
+  data.frame(stage = scSumry$stage, age = scSumry$age, series = scSeries[[m]],
+             value = scSumry[[m]])))
+scLong$series <- factor(scLong$series, levels = scSeries)
+
+scIQR <- do.call(rbind, lapply(split(scRich, scRich$stage, drop = TRUE), function(d)
+  data.frame(stage = d$stage[1], age = stageAges[[as.character(d$stage[1])]],
+             series = factor(scSeries[["scMedian"]], levels = scSeries),
+             lo = quantile(d$richness, 0.25),
+             hi = quantile(d$richness, 0.75))))
+
+ggplot(scLong, aes(x = age, y = value, colour = series)) +
+  geom_vline(xintercept = PTBage, linetype = "dashed", colour = "grey40") +
+  geom_errorbar(data = scIQR, aes(x = age, ymin = lo, ymax = hi, colour = series),
+                inherit.aes = FALSE, width = 0.6) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2.5) +
+  scale_colour_manual(values = setNames(c(wsPurple, wsGradient[2], wsOrange), scSeries)) +
+  scale_x_reverse() +
+  scale_y_log10(breaks = c(25, 50, 100, 200, 500, 1000)) +
+  annotation_logticks(sides = "l", colour = "grey60") +
+  labs(title = "South China vs the globe across the extinction",
+       subtitle = "Genus richness; South China subsamples show the median and interquartile range",
+       x = "Age (Ma)", y = "Genus richness (log scale)", colour = NULL) +
+  theme(legend.position = "bottom")
+```
+
+The subsampled South China series compares the same region, at the same area and site count, in every stage, so its changes are not driven by where else in the world fossils happen to have been collected. The all-sites South China series shows how much the number of South China sites itself varies between stages (`scSites` above). Note that this is a *regional* signal: South China is one region, and its trajectory need not match the global one.
+
+**Discuss:** Is the extinction in South China more or less severe than the global raw signal suggests? How does the subsampled South China series differ from the all-sites South China series, and what does that tell you about sampling within the region?
+
+# 12. Take a deeper look
+
+- Change the cookie radius and site quota (`r`, `nSite`) in Sections 7.2 and 7.3. Do the conclusions about the extinction change?
+
+- Switch `oPruningMode` to `"minOverlap"` to retain more, smaller-data cookies, or allow partial overlap with `oThreshold = 0.25`.
+
+- Try the other `cookies2()` procedures: `rarefaction = "occs"` or `"sitesThenOccs"` (with `nOcc`) to standardise occurrences as well as sites.
+
+- Re-run the exercise with a 100 km or 300 km grid (`res`). How do the numbers of grid cells and possible cookies change?
+
+- Repeat the latitudinal subsampling with present-day coordinates (`xyCartes <- c("lng", "lat")`). Which bands change most, and why does rotation matter for latitudinal questions?
+
+- Use the seed matrix from Section 4.5 to subsample the same regions in the Changhsingian and the Induan.
+
+- Save `compare` and the subsampled data with `saveRDS()` for use in Exercise 3.
+
+# Take-home points
+
+- Raw global richness rises with the number of occupied grid cells, so changes in the sampled area alone can create or exaggerate apparent diversity change.
+- Spatial subsampling compares regions of the same size and shape; rarefying occurrences or collections does not control for spatial turnover.
+- Cookie size, site quota, and overlap rules determine how many regions, and which stages, can be analysed, so report and test them.
+- Removing overlapping cookies stops a few densely sampled regions dominating estimates.
+
+**Next exercise:** use these subsampled estimates to build diversity maps and metrics through the EPME.
+
+# References and package guides
+
+- Spatial subsampling: [divvy package site](https://gawainantell.github.io/divvy/)
+- Extended circular subsampling: [divvyCompanion on GitHub](https://github.com/PalaeoTom/divvyCompanion)
+- Rotating occurrences: [palaeoverse::palaeorotate()](https://palaeoverse.palaeoverse.org/reference/palaeorotate.html)
+- Reconstructing coastlines: [rgplates::reconstruct()](https://gplates.github.io/rgplates/reference/reconstruct.html)
+- Equal Earth projection: [EPSG:8857](https://epsg.io/8857)
+
+**References**
+
+- Alroy, J., Aberhan, M., Bottjer, D. J., et al. (2008). Phanerozoic trends in the global diversity of marine invertebrates. *Science*, 321, 97–100. <https://doi.org/10.1126/science.1156963>
+- Alroy, J. (2014). Accurate and precise estimates of origination and extinction rates. *Paleobiology*, 40, 374–397. <https://doi.org/10.1666/13036>
+- Antell, G. T., Kiessling, W., Aberhan, M., & Saupe, E. E. (2020). Marine biodiversity and geographic distributions are independent on large scales. *Current Biology*, 30, 115–121.
+- Antell, G. T., Benson, R. B. J., & Saupe, E. E. (2024). Spatial standardization of taxon occurrence data—a call to action. *Paleobiology*, 50, 177–193. <https://doi.org/10.1017/pab.2023.36>
+- Close, R. A., Benson, R. B. J., Upchurch, P., & Butler, R. J. (2017). Controlling for the species-area effect supports constrained long-term Mesozoic terrestrial vertebrate diversification. *Nature Communications*, 8, 15381.
+- Close, R. A., Benson, R. B. J., Saupe, E. E., Clapham, M. E., & Butler, R. J. (2020). The spatial structure of Phanerozoic marine animal diversity. *Science*, 368, 420–424.
+- Rosenzweig, M. L. (1995). *Species Diversity in Space and Time*. Cambridge University Press.
+- Scotese, C. R. (2016). PALEOMAP PaleoAtlas for GPlates and the PaleoData plotter program.
+
+
