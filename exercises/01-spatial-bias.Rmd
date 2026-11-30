@@ -1,6 +1,5 @@
 ---
 title: "From PBDB records to spatial bias"
-subtitle: "PalAss 2026 workshop · Exercise 1"
 author: "PalAss 2026 workshop"
 date: "8 December 2026"
 output:
@@ -11,6 +10,10 @@ output:
     code_folding: show
     theme: readable
     highlight: tango
+  pdf_document:
+    toc: true
+    toc_depth: '2'
+subtitle: PalAss 2026 workshop · Exercise 1
 ---
 
 ```{=html}
@@ -26,9 +29,18 @@ pre { border: 0; border-radius: 6px; background: #f3f6f5; }
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", fig.width = 9, fig.height = 5.5, out.width = "100%" )
 
-ink <- "#174653" 
-teal <- "#328887" 
-coral <- "#d47c50"
+ink        <- "#174653" # title text, as in Exercise 1
+wsGradient <- c("#002060", "#008083", "#FAAB36", "#F78104", "#FD5901") # blue to orange
+wsBack     <- "#E8F1F1" # background light blue
+wsOrange   <- "#CE684F" # foreground dark orange
+wsPurple   <- "#7B3FA1" # foreground dark purple
+land       <- "#e8e5dc" # map land fill, as in Exercise 1
+coast      <- "#aab6b4" # map coastline colour, as in Exercise 1
+
+theme_set(theme_minimal(base_size = 12) +
+            theme(plot.title = element_text(color = ink, face = "bold"),
+                  strip.text = element_text(color = ink, face = "bold"),
+                  panel.grid.minor = element_blank()))
 ```
 
 ::: intro
@@ -133,12 +145,12 @@ ggplot() +
   geom_polygon(
     data = world_map,
     aes(x = long, y = lat, group = group),
-    fill = "#e8e5dc", color = "#c5ceca", linewidth = 0.18
+    fill = land, color = coast, linewidth = 0.18
   ) +
   geom_point(
     data = pbdb_data,
     aes(x = lng, y = lat),
-    color = teal, alpha = 0.2, size = 0.65
+    color = wsOrange, shape=17, alpha = 0.2, size = 0.65
   ) +
   facet_wrap(~ stage, ncol = 3) +
   coord_quickmap(expand = FALSE) +
@@ -354,7 +366,7 @@ paleo_coast$stage <- factor(paleo_coast$stage, levels = stages_to_map)
 ggplot() +
   geom_sf(
     data = paleo_coast,
-    fill = "#e8e5dc", color = "#aab6b4", linewidth = 0.18
+    fill = land, color = coast, linewidth = 0.18
   ) +
   geom_point(
     data = paleo_cells,
@@ -606,7 +618,7 @@ ggplot() +
   geom_polygon(
     data = world_map,
     aes(x = long, y = lat, group = group),
-    fill = "#f4f3ed", color = "#bfc9c5", linewidth = 0.15
+    fill = land, color = coast, linewidth = 0.15
   ) +
   geom_sf(
     data = subset(induan_outcrops, !is.na(pbdb_collections)),
@@ -616,7 +628,7 @@ ggplot() +
   geom_sf(
     data = induan_occurrence_sf,
     shape = 4,
-    color = coral,
+    color = wsOrange,
     stroke = 0.15 
   ) +
   scale_color_viridis_c(
