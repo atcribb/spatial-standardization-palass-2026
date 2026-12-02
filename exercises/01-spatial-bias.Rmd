@@ -1,6 +1,5 @@
 ---
 title: "From PBDB records to spatial bias"
-subtitle: "PalAss 2026 workshop · Exercise 1"
 author: "PalAss 2026 workshop"
 date: "8 December 2026"
 output:
@@ -11,6 +10,10 @@ output:
     code_folding: show
     theme: readable
     highlight: tango
+  pdf_document:
+    toc: true
+    toc_depth: '2'
+subtitle: PalAss 2026 workshop · Exercise 1
 ---
 
 ```{=html}
@@ -138,7 +141,7 @@ ggplot() +
   geom_polygon(
     data = world_map,
     aes(x = long, y = lat, group = group),
-    fill = "#e8e5dc", color = "#c5ceca", linewidth = 0.18
+    fill = land, color = coast, linewidth = 0.18
   ) +
   geom_point(
     data = pbdb_data,
@@ -729,7 +732,7 @@ ggplot() +
   geom_polygon(
     data = world_map,
     aes(x = long, y = lat, group = group),
-    fill = "#f4f3ed", color = "#bfc9c5", linewidth = 0.15
+    fill = land, color = coast, linewidth = 0.15
   ) +
   geom_sf(
     data = subset(induan_outcrops, !is.na(pbdb_colls)),
