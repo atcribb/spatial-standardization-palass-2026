@@ -8,8 +8,7 @@ Workshop scripts are located in \~/exercises. The core PBDB dataset for the exer
 
 
 
-Before the start of the workshop, please make sure you have R installed on your laptop and that it is the latest available version, as well as an IDE of your choice - we recommend RStudio. Please make sure your IDE is also the latest version
-
+Before the start of the workshop, please make sure you have R installed on your laptop and that it is the latest available version, as well as an IDE of your choice - we recommend RStudio. Please make sure your IDE is also up to date.
 
 
 Next, clone or download this repository. Then in R or your IDE, please use the following command to install these packages from CRAN.
