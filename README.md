@@ -8,9 +8,10 @@ Workshop scripts are located in \~/exercises. The core PBDB dataset for the exer
 
 Before the start of the workshop, please make sure you have the latest version of R installed on your laptop, as well as an IDE of your choice - we recommend RStudio. Please make sure your IDE is also up to date.
 
-Next, clone or download this repository. Then in R or your IDE, please use the following command to install these packages from CRAN, in addition to one from Github.
+Next, clone or download this repository. Then in R or your IDE, please use the following two commands to install these packages from CRAN, in addition to one from Github.
 
 `install.packages(c("palaeoverse", "ggplot2", "rgplates", "maps", "rmacrostrat", "iNEXT", "vegan", "terra", "sf", "divvy", "remotes", "chronosphere", "smoothr", "remotes")`
+
 `remotes::install_github("PalaeoTom/divvyCompanion")`
 
 Once all packages have been installed, please check that they all load successfully.
