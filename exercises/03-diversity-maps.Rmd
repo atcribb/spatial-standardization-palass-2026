@@ -1,0 +1,396 @@
+---
+title: "Mapping spatially-standardised diversity estimates"
+subtitle: "PalAss 2026 workshop · Exercise 3"
+author: "PalAss 2026 workshop"
+date: "8 December 2026"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: show
+    theme: readable
+    highlight: tango
+---
+
+```{=html}
+<style>
+body { color: #26343a; font-family: Helvetica, Arial, sans-serif; font-size: 16px; line-height: 1.6; }
+h1, h2, h3, .title { color: #174653; }
+.intro { padding: 1em 1.2em; background: #eef4f2; border-left: 5px solid #d47c50; border-radius: 3px; }
+blockquote { color: #34484d; background: #f7f3eb; border-left: 4px solid #d47c50; padding: .65em 1em; }
+pre { border: 0; border-radius: 6px; background: #f3f6f5; }
+</style>
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", fig.width = 9, fig.height = 5.5, out.width = "100%" )
+```
+
+::: intro
+**About 15 minutes, with time to troubleshoot and discuss.** We will spatially sub-sample the Late Permian to Middle Triassic occurrences from Exercises 1 and 2 using H3, apply coverage-based rarefaction (CBR) directly to these grid cells, then map these standardised estimates to examine spatial heterogeneity in extinction intensity and recovery across the end-Permian crisis. We will also take a look at palaeogeographic mapping using raster rather than vector data. You can work through this markdown file as is, or you can edit the code as we go to dive deeper into spatial sub-sampling.
+:::
+
+**This exercise follows directly from Exercise 2**. If you have reset your environment, there is a code chunk near the start of Section 1 that will restore the required objects. So far we have mapped the spatial distribution of our data to understand its biases, and used spatial sub-sampling to evaluate changes in diversity through time whilst accounting for those biases. We have also started to take a look at spatial structuring in diversity change through time (the latitudinally-binned analyses). For the remainder of this workshop, we will take this a step further to measure and evaluate spatio-temporal trends in fossil diversity.
+
+## Learning goals
+
+By the end, you should be able to:
+
+- apply CBR to equal-area grid cells using `iNEXT`;
+- acquire palaeogeographic data using `chronosphere`;
+- conduct simple raster manipulations using `terra`;
+- map spatial- and sampling effort-standardised diversity;
+
+## A route through the exercise
+
+| Time      | Activity                                                              |
+|:----------|:----------------------------------------------------------------------|
+| 0–2 min   | Prepare the PBDB data for diversity estimation                        |
+| 2–10 min  | Apply CBR using `iNEXT`                                               |
+| 10–15 min | Download ancient digital elevation rasters using `chronosphere`       |
+| 12–15 min | Manipulate the rasters using `terra` functions and plot diversity maps|
+
+If your computer is still setting up, follow the figures and prompts, then revisit the code afterwards.
+
+# 1. Prepare Paleobiology Database records
+
+We begin by loading the `palaeoverse` package for spatial binning, `iNEXT` for CBR, `chronosphere` and associated `via` package for palaeogeographic data acquisition, `terra` for raster manipulations, `smoothr` for polygon cleanup, and `ggplot2` for figures. We will not use `dplyr` or `tidyverse`.
+
+```{r packages}
+library(iNEXT)
+library(palaeoverse)
+library(chronosphere)
+library(via)
+library(sf)
+library(terra)
+library(ggplot2)
+library(smoothr)
+```
+
+If you still have all your data from Exercise 1 or 2, then you can skip this code chunk. If not, then first make sure your working directory is set to this script location (i.e., ~/exercises), then run the code.
+
+```{r}
+# read rotated occurrences
+pbdb_data <- readRDS("../data/api/pbdb_data.RData")
+
+# time bins object, called throughout the script
+stages_to_map <- unique(pbdb_data[c("stage", "age")])
+stages_to_map <- stages_to_map[order(stages_to_map$age, decreasing = T),]
+```
+
+Next we will bin these occurrences by their palaeocoordinates using an H3 equal area grid at a target 500 km resolution. This has an equivalent effect to the square raster gridding from Exercise 2, smoothing spatially patchy sampling into larger sampling units which will be more amenable to CBR. By setting `return = TRUE`, `palaeoverse::bin_space()` returns a list which includes the actual grid cells as a vector. These grids can occasionally have issues where cells which span the antimeridian (i.e., -180/180 degrees longitude) fail to wrap, so we will use an `sf` function to correct for this.
+
+```{r}
+# bin data
+pbdb_data <- bin_space(pbdb_data, lng = "p_lng", lat = "p_lat",
+                       spacing = 500, return = TRUE)
+
+# extract the hex grid vector and correct dateline wrapping
+hexes <- sf::st_sf(pbdb_data$grid_base)
+hexes <- sf::st_wrap_dateline(hexes, options = c("WRAPDATELINE=YES", 
+                                             "DATELINEOFFSET=180"))
+
+# extract out the occurrences
+pbdb_data <- pbdb_data$occdf
+
+# plot the hexagonal grid
+plot(hexes)
+```
+
+Note how the hexagonal cell shapes stretch towards the poles. This is an artifact of the longitude-latitude projection, but you can imagine that if you were to 'pinch' the top and bottom of the grid inwards towards the points of the poles, those cells would appear more normal. Really, these hexagons have a similar area to those at the equator, in contrast to how square raster grids behave.
+
+# 2. Coverage-based rarefaction using iNEXT
+
+In the previous practicals, we used `divvy` and `divvyCompanion` to construct spatially standardised samples of occurrences, with `sdSumry()` calling `iNEXT` internally to give us sampling-effort corrected diversity estimates from these samples. Our equal area grid cells also control for spatial extent of sampling in their own right, although sampling effort is expected to vary between grid cells, as shown in Exercise 1. As such, we still need to correct for differential sampling effort. We can do this by applying `iNEXT` directly to our grid cells. The specific function we need is `iNEXT::estimateD()`.
+
+This function has a few arguments and idiosyncracies that we need to set up. In order to conduct CBR, we need to supply the function with a vector of raw taxon counts for a given grid cell, sorted from largest to smallest, and where the first entry in that vector is the total number of counts for that cell. We will use a loop to construct these vectors for each occupied grid cell in each stage, then apply CBR at three different coverage levels.
+
+```{r}
+# for each stage
+stage_tallies <- lapply(stages_to_map$stage, function(x) {
+  
+  # get the data in that stage
+  dat <- subset(pbdb_data, stage == x)
+  
+  # tabulate genus sample per cell and form a vector with the cell sample size
+  tallies <- tapply(dat$genus, dat$cell_ID, function(y) {
+
+    # tally    
+    tal <- sort(table(y), decreasing = T)
+    
+    # eliminate fail-case vector (1 species)
+    if(length(tal) == 1) {return(NULL)}
+   
+    # otherwise return the tally
+    c(sum(tal), tal)
+  })
+  
+  # drop any NULLS
+  tallies[!sapply(tallies, is.null)]
+})
+
+# for each cell tally in each stage
+div <- lapply(stage_tallies, function(x) {
+  
+  # coerce from array to list
+  x1 <- as.list(as.vector(as.list(x), mode = "list"))
+  dim(x1) <- NULL
+  
+  # apply iNEXT (no bootstrap confidence intervals for a speedier run)
+  sqsFull <- iNEXT::estimateD(x1, datatype = "incidence_freq",
+                              base = "coverage",
+                              level = c(0.4, 0.6, 0.8),
+                              nboot = 0)
+
+  # return the first order estimate for each quorum
+  sqsFull <- sqsFull[sqsFull$Order.q == 0,]
+  cbind.data.frame(cell = names(x), q4 = sqsFull$qD[seq(1, nrow(sqsFull), 3)],
+                                    q6 = sqsFull$qD[seq(2, nrow(sqsFull), 3)],
+                                    q8 = sqsFull$qD[seq(3, nrow(sqsFull), 3)])
+})
+
+# how many taxa in each cell?
+head(sapply(unlist(stage_tallies, recursive = F),
+            function(x) {length(x) - 1}), 10)
+```
+
+Let's plot how estimated richness changes with coverage level for the first stage of our data. In this case the plotting order of cells is arbitrary - simply the order in which they feature in our diversity object:
+
+```{r}
+n <- nrow(div[[1]])
+x <- seq_len(n)
+q_levels <- c("0.8", "0.6", "0.4")
+
+df_plot <- rbind(
+  data.frame(x = x, diversity = div[[1]]$q8, q = factor("0.8", levels = q_levels)),
+  data.frame(x = x, diversity = div[[1]]$q6, q = factor("0.6", levels = q_levels)),
+  data.frame(x = x, diversity = div[[1]]$q4, q = factor("0.4", levels = q_levels))
+)
+
+ggplot(df_plot, aes(x = x, y = diversity, colour = q)) +
+  geom_line() +
+  scale_colour_manual(
+    values = c(
+      "0.8" = "#FAAB36",
+      "0.6" = "#008083",
+      "0.4" = "#002060"
+    ),
+    name = NULL
+  ) +
+  coord_cartesian(ylim = c(0, max(div[[1]]$q8, na.rm = TRUE))) +
+  labs(x = NULL, y = "Estimated Diversity") +
+  theme_classic() +
+  theme(
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    legend.position = c(0.05, 0.95),
+    legend.justification = c(0, 1),
+    legend.background = element_blank()
+  )
+```
+
+This shows a critical feature of how CBR behaves. While the diversity estimates between cells are comparable insofar that they are estimated at the same level of coverage, lower coverage levels compress richness ratios between grid cells. The qualitative patterns of diversity between grid cells remains unchanged, but this may not always be the case.
+
+# 3. Improved palaeogeographic mapping
+
+In Exercise 1, we rotated the shapes of the present day continents backwards in time. This gives a good first pass impression of past palaeogeographic configuration. However, you may have noticed that there are frequent gaps in the continental land surface corresponding to the present day coastlines. This is because the resultant maps do not take into account changes in coastline geometry due to changing sea level. To make a more accurate map, we instead need data on the distribution of elevation and bathymetry across the Earth's surface. Such data sets are called digital elevation models. These exist for the present day, but it is not as simple as just rotating present day elevations backwards in time. Orogenic and erosive processes have substantially altered elevation and bathymetry in tandem with changing sea level.
+
+Instead, we can download tectonically and geologically inferred palaeogeographic digital elevation models using the `chronosphere` R package and associated digital repository, both developed by Ádám Kocsis. This is also a great opportunity to learn a bit more about raster datasets, the format used to store such models. The data set we will download are digital elevation models from the PALEOMAP project (corresponding to the palaeorotation of our data) at five-million-year intervals through the Phanerozoic. This is obviously a lot more than we need, so we will extract the layers relevant to our occurrence data. Please try the code chunk below first, but if internet or API connectivity problems arise you can use the following command to load the subsetted palaeoDEM data: `unwrap(readRDS("../data/api/dem.RData"))`.
+
+```{r}
+# download palaeoDEMs
+dem <- chronosphere::fetch(src = "paleomap", ser = "dem")
+
+# get the indices of each reconstruction age
+ages <- as.numeric(names(dem@index))
+
+# get the indices of the layers which most closely match our stages
+inds <- sapply(stages_to_map$age, function(x) {
+  which.min(abs(x - ages))
+})
+
+# subset the dem stack
+dem <- dem@stack[[inds]]
+
+# plot the DEM corresponding to the Capitanian stage of the Permian
+plot(dem[[1]], plg = list(title = "Elevation (m)"))
+```
+
+This is a little tricky to interpret as we cannot clearly distinguish changes in elevation around sea level, so we will re-plot while masking the raster values below sea level.
+
+```{r}
+# plot while restricting the axis range to better show the land surface
+plot(dem[[1]], range = c(0, minmax(dem[[1]])[2]), colNA = "lightblue",
+     plg = list(title = "Elevation (m)"))
+```
+
+Of course we are dealing with shallow marine occurrences, so it may be nice to see where the shallow marine shelf falls. We could adjust the range and breaks in the plotting, but this can become a little awkward to work with. Instead we can threshold and vectorise the raster itself using `terra` functions. Several of these conflict with the `via` package that `chronosphere` relies on, so we will first unload that package. We will additionally use a handy function from the `smoothr` package to remove the jagged, rasterised edges from the geometries.
+
+```{r}
+# remove via to prevent conflicts with terra
+unloadNamespace("via")
+
+# for each stage
+zones <- lapply(dem, function(x) {
+  
+  # three column matrix: from - to - replacement value
+  lvls <- c(-Inf, -200, 1, # deep
+            -200,    0, 2, # shallow
+               0,  200, 3, # lowland
+             200, 1000, 4, # highland
+            1000,  Inf, 5) # montane/plateau
+  
+  # reclassify using lvls as a matrix
+  thresh <- classify(x, matrix(lvls, ncol = 3, byrow = T))
+  
+  # convert to polygons based on the classification values. This is a terra
+  # native vector format, but it works a lot like sf vectors
+  thresh <- as.polygons(thresh)
+  
+  # smooth the polygon using a kernel density method to minimise aliasing
+  thresh <- smoothr::smooth(thresh, method = "ksmooth", smoothness = 1.5)
+  
+  # return
+  names(thresh) <- "zone"
+  thresh
+})
+
+# colour vector for plotting (added contrast for some borders)
+zcols <- c("#E8F1F1", "lightblue", "seashell", "seashell2", "seashell3")
+
+# plot Capitanian palaeogeographic vectors and overlay our hexagonal grid
+plot(zones[[1]], col = zcols, border = NA)
+```
+
+We now have a nice series of palaeogeographic vectors which will form the basis of our diversity plots
+
+# 4. Mapping diversity through time
+
+The final step we need to do is to create a way to colour our hexagonal cells according to our diversity estimates and overlay them on the map. There are a few ways to go about this, but the simplest is to create a colour vector that covers every cell, then modify it for those cells which contain diversity estimates.
+
+```{r}
+# convert our pbdb data to a vector for intersection with the hex grid
+pbdb_data <- sf::st_as_sf(pbdb_data, crs = sf::st_crs(4326),
+                          coords = c("cell_centroid_lng", "cell_centroid_lat"))
+
+# perform intersection and append cell number to data set
+pbdb_data$cell_num <- unlist(sf::st_intersects(pbdb_data, hexes))
+
+# match diversity estimates into the hex vector using cell ID and cell number
+for(x in 1:nrow(stages_to_map)) {
+  dat <- div[[x]]
+  dvec <- rep(NA, nrow(hexes))
+  dvec[pbdb_data$cell_num[match(dat$cell, pbdb_data$cell_ID)]] <- dat$q8
+  hexes$div <- dvec
+  colnames(hexes)[x + 1] <- stages_to_map$stage[x]
+}
+```
+
+Our last adjustment will be to convert from lon-lat projection to Equal-Earth projection during plotting in order to better represent the global extent of our map and grid without polar distortion:
+
+```{r}
+# panel layout and titles
+n_panels <- 6
+panel_levels <- stages_to_map$stage[seq_len(n_panels)]
+h_df <- sf::st_drop_geometry(hexes)
+
+# shared range across diversity columns so colors stay consistent across panels
+all_vals <- unlist(lapply(seq_len(n_panels), function(i) h_df[[i]]), use.names = FALSE)
+val_lims <- range(all_vals, na.rm = TRUE)
+
+# helper function to format sf geometries for plotting
+keep_geom_only <- function(sf_obj, panel_label, val_vec = NULL) {
+  sf_obj <- sf::st_as_sf(sf_obj)
+  geom_col <- attr(sf_obj, "sf_column")
+  out <- sf_obj[, geom_col, drop = FALSE]
+  if (!is.null(val_vec)) {
+    out$val <- val_vec
+  }
+  out$panel <- factor(panel_label, levels = panel_levels)
+  out
+}
+
+# set up plotting data
+zones_facet <- do.call(rbind, lapply(seq_len(n_panels), function(i) {
+  keep_geom_only(zones[[i]], panel_levels[i])
+}))
+zone_fills <- grDevices::adjustcolor(
+  rep(zcols, length.out = nrow(zones_facet)),
+  alpha.f = 1
+)
+n_hex <- nrow(hexes)
+geom_col <- attr(hexes, "sf_column")
+hex_geom <- hexes[[geom_col]]
+vals_aligned <- unlist(lapply(seq_len(n_panels), function(i) {
+  v <- unlist(h_df[[i]], use.names = FALSE)
+  length(v) <- n_hex # pads with NA if shorter, truncates if longer
+  v
+}), use.names = FALSE)
+hex_facet <- sf::st_sf(
+  val = vals_aligned,
+  panel = rep(factor(panel_levels, levels = panel_levels), each = n_hex),
+  rep(hex_geom, times = n_panels)
+)
+mbase_facet <- do.call(rbind, lapply(seq_len(n_panels), function(i) {
+  keep_geom_only(rgplates::mapedge(), panel_levels[i])
+}))
+
+# graticule at 30-degree intervals
+grat_eq <- sf::st_transform(
+  sf::st_graticule(
+    lat = seq(-60, 60, by = 30),
+    lon = seq(-150, 150, by = 30),
+    crs = sf::st_crs(4326),
+    ndiscr = 100
+  ),
+  crs = "+proj=eqearth"
+)
+
+# plot map series
+ggplot() +
+  geom_sf(data = mbase_facet, fill = zcols[1], colour = "grey") +
+  geom_sf(
+    data = zones_facet,
+    fill = zone_fills,
+    colour = zone_fills,
+    linewidth = 0.4
+  ) +
+  geom_sf(
+    data = grat_eq,
+    colour = "grey45",
+    linewidth = 0.25,
+    alpha = 0.3
+  ) +
+  geom_sf(
+    data = hex_facet,
+    aes(fill = val),
+    colour = NA,
+    alpha = 0.7
+  ) +
+  scale_fill_viridis_c(
+    option = "plasma",
+    trans = "sqrt",
+    limits = val_lims,
+    na.value = NA,
+    name = "Diversity"
+  ) +
+  geom_sf(data = mbase_facet, fill = NA, colour = "grey25", linewidth = 0.4) +
+  coord_sf(crs = "+proj=eqearth") +
+  facet_wrap(~ panel, nrow = 3, ncol = 2) +
+  theme_void()
+```
+
+**Discuss:** Do there seem to be any hotspots in extinction intensity (i.e., diversity loss) or recovery? Are spatial patterns of sampling between time-bins consistent enough to trust any trends that we might infer?
+
+# Take-home points
+
+- Write me
+- Write me
+- Write me
+
+# References and package guides
+
+-   Chronosphere archive: [chronosphere archive](https://chronosphere.info/)
+-   Datasets available through `chronosphere`: [chronosphere::datasets()](https://github.com/PalaeoTom/divvyCompanion)
+-   Rotating occurrences: [palaeoverse::palaeorotate()](https://palaeoverse.palaeoverse.org/reference/palaeorotate.html)

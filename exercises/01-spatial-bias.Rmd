@@ -25,17 +25,13 @@ pre { border: 0; border-radius: 6px; background: #f3f6f5; }
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", fig.width = 9, fig.height = 5.5, out.width = "100%" )
-
-ink <- "#174653" 
-teal <- "#328887" 
-coral <- "#d47c50"
 ```
 
 ::: intro
-**About 20 minutes, with time to troubleshoot and discuss.** We will inspect the supplied PBDB extract, map fossil occurrences on a world map, compare collection counts and genus richness within equal-area cells, and use the GPlates web service to view the end-Permian interval in reconstructed geography. A final deeper-understanding exercise uses Macrostrat to compare fossil localities with mapped outcrops of rocks of a similar age. You can work through this markdown file as is, or you can edit the code as we go to dive deeper into spatial analyses.
+**About 20 minutes, with time to troubleshoot and discuss.** We will inspect an extract of Late Permian to Middle Triassic shallow marine fossil occurrence data from the Paleobiology Database (PBDB), plot fossil occurrences on a world map, compare collection counts and genus richness within equal-area cells, and use the GPlates web service to visualise palaeogeographic reconstructions of the end-Permian interval. A final deeper-understanding exercise uses Macrostrat to compare fossil localities with mapped outcrops of rocks of a similar age. You can work through this markdown file as is, or you can edit the code as we go to dive deeper into spatial analyses.
 :::
 
-The data are already taxonomically and stratigraphically cleaned for this exercise. We are exploring their spatial structure, not repeating that cleaning or treating this PBDB extract as a complete census of past life.
+**Please set your working directory to this script location (i.e., ~/exercises)**. The provided PBDB data are already taxonomically and stratigraphically cleaned for this exercise. We are exploring their spatial structure, not repeating that cleaning, nor treating this PBDB extract as a complete census of past life. Several functions from the packages `palaeoverse`, `rgplates` and `rmacrostrat` rely on API calls. If issues arise (unstable internet connection, API unavailable or timing out), you can load the equivalent objects created in the script from the ~/data/api folder using the command `<object_name> <- readRDS("../data/api/<object_name>.RData")` in the console, substituting `object_name` as appropriate, and omitting the angle brackets. Please try to run the code in the first instance, however.
 
 ## Learning goals
 
@@ -43,10 +39,10 @@ By the end, you should be able to:
 
 - inspect a PBDB occurrence table and distinguish occurrences from collections;
 - map occurrence locations and describe their uneven spatial coverage;
-- use palaeoverse::bin_space() to group records into approximately equal-area cells;
+- use `palaeoverse::bin_space()` to group records into approximately equal-area cells;
 - compare observed local genus richness with collection intensity, and explain why that relationship is not a bias correction;
-- use rgplates to compare sampling intensity among reconstructed EPME ocean regions;
-- use rmacrostrat to explore how present-day exposures of EPME-age rocks relate to fossil collection locations.
+- use `rgplates::reconstruct` and `palaeoverse::palaeorotate` to compare sampling intensity among reconstructed EPME ocean regions;
+- use `rmacrostrat` to explore how present-day exposures of EPME-age rocks relate to fossil collection locations.
 
 ## A route through the exercise
 
@@ -56,29 +52,31 @@ By the end, you should be able to:
 | 3–6 min   | Map occurrence locations on a world map                         |
 | 6–11 min  | Count collections and genera within equal-area cells            |
 | 11–20 min | Reconstruct the EPME stages and compare ocean sampling          |
-| Extension | Explore present-day outcrops of EPME-age rocks with rmacrostrat |
+| Extension | Explore present-day outcrops of EPME-age rocks                  |
 
 If your computer is still setting up, follow the figures and prompts, then revisit the code afterwards.
 
 # 1. Read and inspect the PBDB extract
 
-We use base R for reading and summarising the table, palaeoverse for spatial bins, ggplot2 for figures, and rgplates for palaeogeographic reconstruction. The world map layer comes from ggplot2::map_data() and requires the maps package. The optional geology extension uses rmacrostrat. If either package is missing, install it once with install.packages(c("maps", "rmacrostrat")). We will not use dplyr or tidyverse.
+We will use base R for reading and summarising data, `palaeoverse` for spatial bins, `ggplot2` for figures, `terra` for general raster operations, and `chronosphere` for palaeogeographic reconstruction, and `sf` for a couple of shape file operations. The world map layer comes from `ggplot2::map_data()` and requires the `maps` package. The optional geology extension uses `rmacrostrat`. If either package is missing, install it once with `install.packages(c("maps", "rmacrostrat"))`. We will not use `dplyr` or `tidyverse`.
 
 ```{r packages}
 library(palaeoverse) 
 library(ggplot2)
-library(paletteer)
 library(rgplates)
-library(readr)
+library(sf)
 library(maps)
 library(rmacrostrat)
 ```
 
-Run this file with the repository as the working directory so that the relative data path resolves.
+Read this file with the repository as the working directory so that the relative data path resolves.
 
 ```{r read-data}
-pbdb_data <- readr::read_csv("../data/PalAss2026workshop_data_EPME.csv")
+# read in csv, converting missing text entries "" to NA
+pbdb_data <- read.csv("../data/PalAss2026workshop_data_EPME.csv",
+                      na.strings = "")
 
+# examine the gross structure of our data
 nrow(pbdb_data) 
 ncol(pbdb_data) 
 names(pbdb_data) 
@@ -88,39 +86,46 @@ head(pbdb_data)
 **Pause and predict:** What does one row represent? How could you tell whether a row is an occurrence, a collection, or something else?
 
 ```{r inspect-data}
+# key columns used in the rest of the workshop
+key_fields <- c("collection_no", "lng", "lat", "age", # numeric
+                "stage", "formation", "genus")        # character
+
+# small function to tally NA entries
+count_missing <- function(x) {sum(is.na(x))}
+
+# tally the record types ("ifany" explicitly tallies NA entries, if present)
 table(pbdb_data$record_type, useNA = "ifany")
 
-key_fields <- c("formation", "genus", "lat", "lng", "age", "stage")
-count_missing <- function(x) {
-  missing <- is.na(x)
-  if (is.character(x)) missing <- missing | trimws(x) == ""
-  sum(missing)
-}
-missing_by_field <- vapply(pbdb_data[key_fields], count_missing, integer(1))
+# check for missing entries in the key columns
+missing_by_field <- sapply(pbdb_data[key_fields], count_missing)
 missing_by_field
 
+# tally how many collections and genera are present
 length(unique(stats::na.omit(pbdb_data$collection_no)))
 length(unique(stats::na.omit(pbdb_data$genus)))
+
+# tally how many occurrences are present in each stage
 table(pbdb_data$stage, useNA = "ifany")
 ```
 
 Open the full table in RStudio's data viewer and scroll through several sections. In the Console, run:
 
-``` r
+```{r}
 View(pbdb_data)
 ```
 
-Check whether the same rows are missing a formation name and coordinates, whether missing latitude and longitude occur together, and whether records without a formation still have genus, age, or stage information. The summary above counts both `NA` values and blank text as missing. The data viewer is for interactive inspection; it is not needed when knitting the R Markdown file.
+Check whether the same rows are missing a formation name and coordinates, whether missing latitude and longitude occur together, and whether records without a formation still have genus, age, or stage information. The data viewer is for interactive inspection; it is not needed when knitting the R Markdown file.
 
 For a quick look in any R session, print selected columns from the first records:
 
 ```{r inspect-preview}
-head(pbdb_data[, c("record_type", "collection_no", "formation", "genus", "lat", "lng", "age", "stage")], 20)
+# view the first 20 rows of our fields of interest
+head(pbdb_data[key_fields], 20)
 ```
 
-Every row in this extract is an occurrence (record_type == "occ"). One collection can contribute many occurrence rows, so occurrence totals and collection totals answer different questions. We will use distinct collection numbers as a simple measure of sampling intensity and distinct genera as a simple measure of observed richness.
+Every row in this extract is an occurrence (`record_type == "occ"`). One collection can contribute many occurrence rows, so occurrence totals and collection totals answer different questions. We will use distinct collection numbers as a simple measure of sampling intensity and distinct genera as a simple measure of observed richness.
 
-The extract spans six stages, from the Capitanian through the Anisian. Comparing stages separately helps avoid mixing their different time intervals and spatial coverage. It does not remove all temporal uncertainty or make sampling complete.
+The extract spans six stages from the Late Permian (Capitanian, Wuchiapingian, Changhsingian), Early Triassic (Induan, Olenekian), and the Anisian stage of the Middle Triassic. Comparing stages separately helps avoid mixing their different time intervals and spatial coverage. It does not remove all temporal uncertainty or make sampling complete.
 
 # 2. Map the occurrence locations
 
@@ -138,85 +143,106 @@ ggplot() +
   geom_point(
     data = pbdb_data,
     aes(x = lng, y = lat),
-    color = teal, alpha = 0.2, size = 0.65
+    color = "#328887", alpha = 0.2, size = 0.65
   ) +
   facet_wrap(~ stage, ncol = 3) +
   coord_quickmap(expand = FALSE) +
   labs(
-    title = "Fossil occurrences are unevenly distributed",
-    subtitle = "One point per PBDB occurrence; coordinates show modern collection locations",
+    title = "PBDB fossil occurrences are unevenly distributed",
+    subtitle = "Coordinates are parent collection locations in the present",
     x = "Longitude", y = "Latitude"
   ) +
   theme_minimal(base_size = 12) +
   theme(
-    plot.title = element_text(color = ink, face = "bold"),
-    strip.text = element_text(color = ink, face = "bold"),
+    plot.title = element_text(color = "#174653", face = "bold"),
+    strip.text = element_text(color = "#174653", face = "bold"),
     panel.grid.minor = element_blank()
   )
 ```
 
 **Discuss:** Which regions dominate the map? Do the same regions dominate every stage? What could make coverage uneven: geology, preservation, exposure, research effort, data quality, or a combination?
 
-# 3. Put records into equal-area cells
+# 3. Put records in their palaeogeographic location
 
-A dense cluster of nearby coordinates may represent many collections, repeated occurrences from one collection, or differences in how locations were reported. palaeoverse::bin_space() assigns coordinates to a global hexagonal grid. Its spacing argument is the approximate distance between cell centres in kilometres; the function chooses the nearest available H3 resolution, so the resulting spacing may differ from the value requested.
+Our data records the present-day coordinates of our occurrences. This is useful to understand how present day factors may affect sampling of fossils, from the availability of rocks of the right geological age to historic or geological factors controlling human collection effort. If we want to understand how these factors impact our spatial understanding of deep-time biodiversity, however, then we need to place those fossils in their original palaeogeographic locations. We can achieve this by using a plate rotation model to reconstruct palaeocoordinates for our fossils from their present day location and geological age. 
 
-We will use 500 km spacing for a broad overview. This is a scale choice, not a uniquely correct resolution. Smaller cells show finer detail but can be empty or sparsely sampled; larger cells smooth over local differences.
-
-```{r palaeoverse-GIS}
-
-#We're going to use the palaeoverse package for this. First, read what bin_space does. 
-?palaeoverse::bin_space
-```
-
-**Discuss:** What kind of grid are we using? What are the pros and cons of different types of grids? What additional GIS information do you need to know about how palaeoverse spatially treats data to use it in a real spatial analysis?
-
-Undertanding how palaeoverse works, we can now use palaeoverse::palaeorotate() and palaeoverse::bin_space() on our data. Note, this will take a few moments to run, and you need to be connected to the internet.
+We will use `palaeoverse::palaeorotate()` to add palaeo-latitude and palaeo-longitude directly to our dataset. You can read more about the different methods for calculating palaeocoordinates in the function documentation. Note, this will take a few moments to run, and *you need to be connected to the internet*.
 
 ```{r spatial-bins-and-rotation}
-#One of the most obvious things you might want to do with your data is 'palaeorotate' your fossil occurrences, or take the modern coordinates and reconstruct their original palaeo-latitude and palaeo-longitude given a chosen plate model. This doesn't need to used as a pure function, so we can just tack the palaeocoordinates right onto our pbdb_data
-
-#It's always worth making sure your data is not missingn any coordinates or ages
+# first, we will discard any occurrences with missing ages or coordinates
 pbdb_data <- subset(pbdb_data, !is.na(lat))
 pbdb_data <- subset(pbdb_data, !is.na(lng))
 pbdb_data <- subset(pbdb_data, !is.na(age))
 
-#Here, we'll use the grid method instead of the point method. This doesn't call the GPlates API, so it's a lot faster. 
-#Open up the palaeorotate function documentation to read more about the different methods for calculating palaeocoordinates.
+# reconstruct our palaeocoordinates using the PALEOMAP plate model. The grid
+# method does not call the GPlates web service, so it is a lot faster, but still
+# requires an internet connection when run for the first time in an R session.
 pbdb_data <- palaeorotate(occdf = pbdb_data, 
                           lng = "lng", lat = "lat", 
                           age = "age", 
                           model = "PALEOMAP", 
                           method = "grid")
-#See your new columns, focusing particularly on p_lng and p_lat
+
+# drop any occurrences where palaeorotation failed (this is due to limitations
+# in the plate rotation model, not a function error)
+pbdb_data <- subset(pbdb_data, !is.na(p_lat))
+
+# view the new columns, focusing on p_lng and p_lat
 head(pbdb_data)
+```
 
-#We can also bin our data into equal area grid cells! We can do this for both our modern and palaeocoordinates. 
-#Let's bin our data based on the occurrences' modern coordinates to investigate where today spatial biases might be arising:
-binned <- palaeoverse::bin_space(occdf = pbdb_data, lng = "lng", lat = "lat", spacing = 500)
+# 4. Put records into equal-area cells
 
-# Each occurrence now has a cell ID and the cell-centre coordinates.
-head(binned[, c( "stage", "collection_no", "genus", "cell_ID", "cell_centroid_lng", "cell_centroid_lat" )])
+A dense cluster of nearby coordinates may represent many collections, repeated occurrences from one collection, or differences in how locations were reported. `palaeoverse::bin_space()` assigns coordinates to a global hexagonal grid. Its spacing argument is the approximate distance between cell centres in kilometres; the function chooses the nearest available H3 resolution, so the resulting spacing may differ from the value requested (the final resolution used is reported to the console). As with `palaeoverse::palaeorotate()`, the resulting columns are conveniently appended to our data.
+
+```{r palaeoverse-GIS}
+# first, let's read the documentation for bin_space(). 
+?palaeoverse::bin_space
+```
+
+**Discuss:** What kind of grid are we using? What are the pros and cons of different types of grids? What additional GIS information do you need to know about how `palaeoverse` spatially treats data to use it in a real spatial analysis?
+
+Understanding how the function works, we can now spatially bin our data on our data using either our our modern and palaeocoordinates to investigate where spatial biases might be arising today. We will use 500 km spacing for a broad overview. This is a scale choice, not a uniquely correct resolution. Smaller cells show finer detail but can be empty or sparsely sampled; larger cells smooth over local differences.
+
+```{r}
+# bin our occurrences by their modern locations using an equal area grid
+pbdb_data <- palaeoverse::bin_space(occdf = pbdb_data,
+                                    lng = "lng", lat = "lat", spacing = 500)
+
+# on inspection, occurrences now have cell IDs and cell-centre coordinates
+head(pbdb_data[,c("stage", "collection_no", "genus",                  # old cols
+               "cell_ID", "cell_centroid_lng", "cell_centroid_lat")]) # new cols
 ```
 
 Summarise each stage-by-cell combination. Occurrence rows, distinct collections, and distinct genera are counted separately.
 
 ```{r cell-summary}
-cell_key <- interaction(binned$stage, binned$cell_ID, drop = TRUE) 
-cell_groups <- split(binned, cell_key)
+# get all realised combinations of stages and cell IDs
+cell_key <- interaction(pbdb_data$stage, pbdb_data$cell_ID, drop = TRUE)
 
-cell_summary <- do.call(rbind, lapply(cell_groups, function(x) { data.frame( stage = x$stage[1],
-    cell_ID = x$cell_ID[1], lng = x$cell_centroid_lng[1],
-    lat = x$cell_centroid_lat[1], occurrences = nrow(x), collections = length(unique(x$collection_no)),
-    genera = length(unique(x$genus)) ) }))
+# divide our occurrence data according to those stage-by-cell combinations
+cell_groups <- split(pbdb_data, cell_key)
 
+# get our target summary statistics for each combination as a data.frame, then
+# open up cell summary [e.g., View(cell_summary)] to inspect the binned data
+cell_summary <- do.call(rbind, lapply(cell_groups, function(x) {
+  data.frame(
+    stage = x$stage[1],
+    cell_ID = x$cell_ID[1],
+    lng = x$cell_centroid_lng[1],
+    lat = x$cell_centroid_lat[1],
+    occurrences = nrow(x),
+    collections = length(unique(x$collection_no)),
+    genera = length(unique(x$genus))
+  )
+}))
 rownames(cell_summary) <- NULL 
-#Open up cell summary (for example, run View(cell_summary) ) now to inspect the binned data
 
-#look at different cell summaries and note whether they are equally distributed through time
+# look at different cell summaries - are they equally distributed through time?
 cell_IDs <- unique(cell_summary$cell_ID)
-cell_check_idx <- 3 #replace this with any number up to the maximum number of cell IDs
-subset(cell_summary, cell_ID==cell_IDs[cell_check_idx])
+
+# view summary for cell 3 [change up to length(cell_IDs)]
+subset(cell_summary, cell_ID == cell_IDs[3])
 ```
 
 ## Sampling intensity by cell
@@ -224,8 +250,13 @@ subset(cell_summary, cell_ID==cell_IDs[cell_check_idx])
 Each point represents one occupied 500 km cell. Point size and colour show the number of distinct collections. A log scale keeps both lightly and heavily sampled cells visible.
 
 ```{r collection-map, fig.cap="Distinct PBDB collections per occupied equal-area cell, shown on a world map. Each panel is one stage."}
-cell_summary$stage <- factor(cell_summary$stage, levels=c('Capitanian', 'Wuchiapingian', 'Changhsingian', 'Induan', 'Olenekian', 'Anisian'))
+# convert 'stage' character strings to factor numeric values for plotting,
+# supplied in time order (R factor default is alphabetical)
+stages <- c('Capitanian', 'Wuchiapingian', 'Changhsingian',
+            'Induan', 'Olenekian', 'Anisian')
+cell_summary$stage <- factor(cell_summary$stage, stages)
 
+# plot map
 ggplot() +
   geom_polygon(
     data = world_map,
@@ -249,8 +280,8 @@ ggplot() +
   ) +
   theme_minimal(base_size = 12) +
   theme(
-    plot.title = element_text(color = ink, face = "bold"),
-    strip.text = element_text(color = ink, face = "bold"),
+    plot.title = element_text(color = "#174653", face = "bold"),
+    strip.text = element_text(color = "#174653", face = "bold"),
     panel.grid.minor = element_blank()
   )
 ```
@@ -258,107 +289,139 @@ ggplot() +
 ## Is local richness related to sampling intensity?
 
 For each cell, compare distinct genera with distinct collections. A positive pattern would be descriptive: more sampling can reveal more taxa. It cannot tell us how much of the relationship is biological, geological, or caused by research and reporting practices.
-
+#F89A21
 ```{r richness-vs-sampling, fig.cap="Cell-level genus richness against collection count. Each point is one occupied 500 km cell."}
+# colour palette for stages
+stagecols <- c("#002060", "#006C7B", "#969954", "#7B3FA1", "#F89A21", "#FD5901")
 
 # Use in a ggplot2 chart:
-
-ggplot(subset(cell_summary, !is.na(stage)), aes(x = collections, y = genera, color = stage)) + 
+ggplot(cell_summary, aes(x = collections, y = genera, color = stage)) + 
   geom_point(alpha = 0.8, size = 1.8) + 
   scale_x_log10() + 
-  scale_colour_paletteer_d("MetBrewer::Lakota") +
+  scale_colour_manual(values = stagecols) +
   labs( title = "Cells with more collections may record more genera", 
-        subtitle = "A descriptive comparison, not a correction for sampling bias", 
+        subtitle = "A descriptive comparison, not correction for sampling bias", 
         x = "Distinct collections per cell (log scale)", 
         y = "Genera richness per cell", 
         color = "Stage" ) + theme_minimal(base_size = 12) + 
-  theme(plot.title = element_text(color = ink, face = "bold"), 
+  theme(plot.title = element_text(color = "#174653", face = "bold"), 
          panel.grid.minor = element_blank())
 
-ggplot(subset(cell_summary, !is.na(stage)), aes(x = collections, y = genera, color = stage)) + 
+ggplot(cell_summary, aes(x = collections, y = genera, color = stage)) + 
   geom_point(alpha = 0.8, size = 1.8) + 
   scale_x_log10() + 
-  scale_colour_paletteer_d("MetBrewer::Lakota") +
+  scale_colour_manual(values = stagecols) +
   facet_wrap(~stage) + 
   labs( title = "Cells with more collections may record more genera", 
-        subtitle = "A descriptive comparison, not a correction for sampling bias", 
+        subtitle = "A descriptive comparison, not correction for sampling bias", 
         x = "Distinct collections per cell (log scale)", 
         y = "Genera richness per cell", 
         color = "Stage" ) + theme_minimal(base_size = 12) + 
-  theme(plot.title = element_text(color = ink, face = "bold"), 
+  theme(plot.title = element_text(color = "#174653", face = "bold"), 
          panel.grid.minor = element_blank())
 ```
 
 **Discuss:** If one cell has twice as many genera as another, what else would you want to know before concluding it was more diverse? Would comparing cells with similar collection counts change your interpretation?
 
-# 4. Inspect heavily sampled cells
+# 5. Inspect heavily sampled cells
 
 Ranking cells gives us a concrete starting point for discussing spatial bias. A high collection count might reflect fossil richness, extensive exposure, repeated fieldwork, research history, or several of these together.
 
 ```{r top-cells}
-stage_to_inspect <- "Changhsingian" 
-stage_cells <- cell_summary[cell_summary$stage == stage_to_inspect, ]
-stage_cells <- stage_cells[order(-stage_cells$collections), ]
+# get the summaries for cells occupied in the final stage of the Permian
+stage_cells <- cell_summary[cell_summary$stage == "Changhsingian", ]
 
-head(stage_cells[, c( "stage", "cell_ID", "collections", "occurrences", "genera" )], 10)
+# sort by decreasing collection count per cell
+stage_cells <- stage_cells[order(stage_cells$collections, decreasing = TRUE),]
+
+# inspect the first 10 rows of the sorted data
+head(stage_cells[,c("stage", "cell_ID", "collections",
+                    "occurrences", "genera")], 10)
 ```
 
 **Take a deeper look:** Change stage_to_inspect to another stage. Then change the grid spacing (for example, 250 km or 1,000 km) and rerun the binning and summaries. Which patterns persist across scales, and which depend on grid size?
 
-# 5. Reconstruct the EPME stages and compare ocean sampling
+# 6. Reconstruct the EPME stages and compare ocean sampling
 
-The PBDB coordinates are modern locations. To see where those fossil sites lay in ancient geography, we will rotate the occupied-cell centres and coastlines back to the median age of each stage. The maps compare broad patterns across the six stages in this dataset; each stage is represented by one age, not by a reconstruction of every collection at its precise age.
+So far we have considered sampling in the modern. Now we will use our palaeocoordinates to examine how this present day sampling translates into coverage of ancient geographic space, using the procedure from earlier. We will then summarise the data, again using the pipeline above.
 
-This step calls the GPlates Web Service, so it **needs an internet connection**. You should have wifi access, so run the chunk as part of the core exercise. We will use the PALEOMAP (Scotese, 2016) model for both the coordinates and coastlines. You can look into the rgplates and palaeoverse::palaeorotate function documentation to see what other plate model options are availablefor these kinds of analyses and visualisations.
+```{r}
+# bin our occurrences by their palaeogeographic locations
+binned <- palaeoverse::bin_space(occdf = pbdb_data,
+                                 lng = "p_lng", lat = "p_lat", spacing = 500)
+
+# to avoid overwriting our present day cells, we will append the columns from
+# this new object to our original data
+pbdb_data$p_cell_ID <- binned$cell_ID
+pbdb_data$p_cell_centroid_lng <- binned$cell_centroid_lng
+pbdb_data$p_cell_centroid_lat <- binned$cell_centroid_lat
+
+# get all realised combinations of stages and cell IDs
+p_cell_key <- interaction(pbdb_data$stage, pbdb_data$p_cell_ID, drop = TRUE)
+
+# divide our occurrence data according to those stage-by-cell combinations
+p_cell_groups <- split(pbdb_data, p_cell_key)
+
+# get our target summary statistics for each combination as a data.frame, then
+# open up cell summary [e.g., View(cell_summary)] to inspect the binned data
+p_cell_summary <- do.call(rbind, lapply(p_cell_groups, function(x) {
+  data.frame(
+    stage = x$stage[1],
+    cell_ID = x$p_cell_ID[1],
+    lng = x$p_cell_centroid_lng[1],
+    lat = x$p_cell_centroid_lat[1],
+    occurrences = nrow(x),
+    collections = length(unique(x$collection_no)),
+    genera = length(unique(x$genus))
+  )
+}))
+rownames(p_cell_summary) <- NULL
+
+# convert 'stage' character strings to factor numeric values for plotting
+stages <- c('Capitanian', 'Wuchiapingian', 'Changhsingian',
+            'Induan', 'Olenekian', 'Anisian')
+p_cell_summary$stage <- factor(p_cell_summary$stage, stages)
+```
+
+**Discuss** Why might it be inappropriate to take our modern data summary (`cell_summary`) and rotate their cell centre coordinates?
+
+Next we need to get map data to plot our occurrences onto. One way to do this is to palaeorotate our world map to the median age of each stage covered by our data. This step calls the GPlates Web Service, so it **needs an internet connection**. We will use the PALEOMAP (Scotese, 2016) model for both the coordinates and coastlines. You can look into the `rgplates` and `palaeoverse::palaeorotate()` function documentation to see what other plate model options are available for these kinds of analyses and visualisations. The maps below compare broad patterns across the six stages in this data set; each stage is represented by one age, not by a reconstruction of every collection at its precise age. 
 
 ```{r paleogeographic-map}
-stages_to_map <- unique(as.character(pbdb_data$stage))
-stage_ages <- data.frame(
-  stage = stages_to_map,
-  map_age = vapply(stages_to_map, function(stage_name) {
-    median(pbdb_data$age[pbdb_data$stage == stage_name], na.rm = TRUE)
-  }, numeric(1))
-)
+# get the numeric ages of each stage from our data in time order
+stages_to_map <- unique(pbdb_data[c("stage", "age")])
+stages_to_map <- stages_to_map[order(stages_to_map$age, decreasing = T),]
 
-# Rotate every occupied cell to the representative age for its stage.
-cell_ages <- stage_ages$map_age[match(cell_summary$stage, stage_ages$stage)]
-paleo_xy <- rgplates::reconstruct(
-  as.matrix(cell_summary[, c("lng", "lat")]),
-  age = cell_ages,
-  model = "PALEOMAP",
-  enumerate = FALSE
-)
-
-paleo_cells <- cell_summary
-paleo_cells$paleo_lng <- paleo_xy[, 1]
-paleo_cells$paleo_lat <- paleo_xy[, 2]
-paleo_cells <- paleo_cells[
-  is.finite(paleo_cells$paleo_lng) & is.finite(paleo_cells$paleo_lat),
-]
-paleo_cells$stage <- factor(paleo_cells$stage, levels = stages_to_map)
-
-# Request reconstructed coastlines for the same representative stage ages.
+# request reconstructed coastlines for the same representative stage ages.
 coastline_list <- rgplates::reconstruct(
   "coastlines",
-  age = stage_ages$map_age,
+  age = stages_to_map$age,
   model = "PALEOMAP",
   listout = TRUE
 )
-names(coastline_list) <- stages_to_map
-for (i in seq_along(coastline_list)) {
-  coastline_list[[i]]$stage <- stages_to_map[i]
-}
-paleo_coast <- do.call(rbind, coastline_list)
-paleo_coast$stage <- factor(paleo_coast$stage, levels = stages_to_map)
+names(coastline_list) <- stages_to_map$stage
 
+# add stage name as a field to each coastline vector
+for (i in seq_along(coastline_list)) {
+  coastline_list[[i]]$stage <- stages_to_map$stage[i]
+}
+
+# bind into a single data.frame for plotting
+palaeo_coast <- do.call(rbind, coastline_list)
+rownames(palaeo_coast) <- NULL
+
+# convert 'stage' character strings to factor numeric values for plotting
+palaeo_coast$stage <- factor(palaeo_coast$stage, levels = stages)
+
+# plot palaeomaps
 ggplot() +
   geom_sf(
-    data = paleo_coast,
+    data = palaeo_coast,
     fill = "#e8e5dc", color = "#aab6b4", linewidth = 0.18
   ) +
   geom_point(
-    data = paleo_cells,
-    aes(x = paleo_lng, y = paleo_lat,
+    data = p_cell_summary,
+    aes(x = lng, y = lat,
         color = collections, size = collections),
     alpha = 0.85
   ) +
@@ -373,8 +436,8 @@ ggplot() +
   ) +
   theme_minimal(base_size = 12) +
   theme(
-    plot.title = element_text(color = ink, face = "bold"),
-    strip.text = element_text(color = ink, face = "bold"),
+    plot.title = element_text(color = "#174653", face = "bold"),
+    strip.text = element_text(color = "#174653", face = "bold"),
     axis.title = element_blank(),
     panel.grid.minor = element_blank()
   )
@@ -386,70 +449,91 @@ Treat this as a diagnosis of the PBDB sample, not as an estimate of true fossil 
 
 **Discuss:** If one ancient ocean basin has many sampled cells and another has very few, what might that do to comparisons of local richness or diversity through the EPME?
 
-# 6. Deeper-understanding exercise: outcrop exposure and fossil sampling
+# 7. Deeper-understanding exercise: outcrop exposure and fossil sampling
 
 The reconstructed maps show where fossils were deposited in ancient geography. The locations in the PBDB table, however, are modern collection coordinates. The optional exercise below asks whether those modern localities overlap mapped exposures of rocks whose ages overlap the dataset EPME interval.
 
-Macrostrat geologic maps represent modern outcrops. They are not a reconstruction of ancient exposure, and coverage varies. Following the package vignette, we will search Macrostrat for a named formation in our PBDB data, retrieve its mapped outcrop polygons, and compare those polygons with PBDB collection locations assigned to that formation.
+Macrostrat geologic maps represent modern outcrops. They are not a reconstruction of ancient exposure, and coverage varies. Following the package vignette, we will search Macrostrat for a named formation in our PBDB data, retrieve its mapped outcrop polygons, and compare those polygons with PBDB collection locations assigned to that formation. Here, we will examine the Dinwoody Formation, a relatively well-sampled boundary section from the western USA, to see how much this formation accounts for our spatial biases. Note that all functions from `rmacrostrat` *need an internet connection to work*.
 
 ```{r macrostrat-formationworkflow}
-# Let's look at the Dinwoody Formation, a relatively well-sampled boundary section from the western USA. How much of this single formation accounts for our spatial biases?
-formation_to_map <- "Dinwoody"
+# look up the Macrostrat unit ID for the Dinwoody Formation
 formation_lookup <- rmacrostrat::def_strat_names(
   strat_name = "Dinwoody",
   rank = "Fm"
 )
+
+# download the Dinwoody outcrop data using its unit ID
 dinwoody_outcrop <- rmacrostrat::get_map_outcrop(
   strat_name_id = formation_lookup$strat_name_id,
   sf = TRUE
 )
+
+# examine the data associated with the vector (by dropping that vector)
 head(sf::st_drop_geometry(dinwoody_outcrop))
 
-#If you want to find out what other formations you can analyse, use something like this workflow
-stage_of_interest <- 'Induan'
-interval_lookup <- rmacrostrat::def_strat_names(interval_name=stage_of_interest)
+# you can find other formations to analyse using this workflow
+focal_stage <- 'Induan'
+interval_lookup <- rmacrostrat::def_strat_names(interval_name = focal_stage)
 interval_options <- unique(interval_lookup$strat_name)
-pbdb_options <- unique(subset(pbdb_data, stage==stage_of_interest)$formation)
+pbdb_options <- unique(subset(pbdb_data, stage == focal_stage)$formation)
 pbdb_options[pbdb_options %in% interval_options]
 ```
 
-Now focus the Induan comparison on North America. The PBDB points are filtered to this latitude/longitude window. To keep the Macrostrat request smaller, we retrieve outcrops only for Induan formation names that resemble formation names in those regional PBDB records, then clip the returned shapes to the same window. This means the area estimate covers these name-linked candidate formations, not every Induan exposure in North America.
+Now focus the Induan comparison on North America. The PBDB points are filtered to this latitude/longitude window. To keep the Macrostrat request smaller, we retrieve outcrops only for Induan formation present in our regional PBDB records, then clip the returned shapes to that same same window. This means the area estimate covers these name-linked candidate formations, not every Induan exposure in North America. 
 
 ```{r ind-global-data}
-stage_interest <- "Induan"
-
 # North America study window: west/east longitude, then south/north latitude.
 na_extent <- c(xmin = -170, xmax = -50, ymin = 5, ymax = 85)
-induan_data <- subset(
-  pbdb_data,
-  stage == stage_interest &
-    lng >= na_extent["xmin"] & lng <= na_extent["xmax"] &
-    lat >= na_extent["ymin"] & lat <= na_extent["ymax"]
+
+# make a vector-compatible version of this window (lon-lat crs code)
+na_bbox <- sf::st_bbox(na_extent, crs = sf::st_crs(4326))
+
+# drop occurrences which do not fall within the Induan or outside this window
+induan_data <- subset(pbdb_data,
+                      stage == focal_stage &
+                      lng >= na_extent["xmin"] & lng <= na_extent["xmax"] &
+                      lat >= na_extent["ymin"] & lat <= na_extent["ymax"]
 )
 
+# get Induan formation names in Macrostrat
 induan_formations <- rmacrostrat::def_strat_names(
-  interval_name = stage_interest,
+  interval_name = focal_stage,
   rank = "Fm"
 )
+```
 
-# Normalize names and keep Macrostrat IDs resembling formations in this region.
+Getting the name-linked candidate formations is a little more challenging to do in practice as PBDB and Macrostrat do not default to a common, curated lexicon. Instead we need to compare the formation names in the PBDB to those in Macrostrat by their string similarity. Approximate string matching can be finnicky so we will use a small function to standardise formatting as much as possible, before actually searching for matches:
+
+```{r}
+# ancillary stratigraphic terms which commonly appear in Macrostrat names
+junk <- c("formation", "fm", "member", "mbr", "group", "gp", "subgroup",
+          "subgp", "bed", "limestone", "dolomite", "sandstone", "siltstone",
+          "mudstone", "shale", "claystone", "marl", "chert", "conglomerate")
+
+# cleaner function - take a moment to understand what each line is doing
 normalise_formation_name <- function(x) {
-  x <- iconv(as.character(x), to = "ASCII//TRANSLIT")
-  x <- tolower(trimws(x))
-  x <- gsub(
-    "\\b(formation|fm|member|mbr|group|gp|subgroup|subgp|bed|limestone|dolomite|sandstone|siltstone|mudstone|shale|claystone|marl|chert|conglomerate)\\b",
-    " ",
-    x,
-    perl = TRUE
-  )
-  x <- gsub("[^[:alnum:]]+", " ", x)
-  x <- trimws(gsub("\\s+", " ", x))
-  x[is.na(x) | x == ""] <- NA_character_
+  
+  x <- iconv(as.character(x), to = "ASCII//TRANSLIT") # common string encoding
+  x <- trimws(x) # drop trailing white space, e.g., " Dinwoody" or "Phosphoria "
+  x <- tolower(x) # everything to lower case
+  
+  # substitute junk stratigraphic terms for a white space - " " - in name x
+  x <- gsub(paste0("\\b(", paste0(junk, collapse = "|"), ")\\b"), " ", x,
+            perl = TRUE)
+  
+  x <- gsub("[^[:alnum:]]+", " ", x) # substitute non-alphanumerics for " "
+  x <- gsub("\\s+", " ", x) # drop all introduced internal runs of white spaces 
+  x <- trimws(x) # drop all introduced trailing white space
+  x[is.na(x) | x == ""] <- NA # convert empty entries (original/cleaned) to NA
   x
 }
 
+# normalize PBDB and Macrostrat names
 regional_pbdb_names <- unique(normalise_formation_name(induan_data$formation))
 macrostrat_names <- normalise_formation_name(induan_formations$strat_name)
+
+# match names based on their approximate string distance [adist()], scaled by
+# name length so that distance is always in the range [0-1]
 best_name_similarity <- vapply(macrostrat_names, function(map_name) {
   if (is.na(map_name) || !length(regional_pbdb_names)) return(0)
   distances <- as.numeric(utils::adist(map_name, regional_pbdb_names))
@@ -457,24 +541,32 @@ best_name_similarity <- vapply(macrostrat_names, function(map_name) {
   max(1 - distances / scales, na.rm = TRUE)
 }, numeric(1))
 
+# append to Macrostrat name data and keep names which are 50% similar or greater
 induan_formations$na_name_similarity <- best_name_similarity
 induan_formations <- subset(induan_formations, na_name_similarity >= 0.5)
-nrow(induan_formations)
-head(induan_formations[, c(
-  "strat_name", "strat_name_long", "strat_name_id",
-  "na_name_similarity", "t_age", "b_age"
-)])
 
-# Retrieve only the candidate formations associated with North American PBDB names.
+# examine the result
+nrow(induan_formations)
+head(induan_formations[,c("strat_name", "strat_name_long", "strat_name_id",
+                          "na_name_similarity", "t_age", "b_age"
+)])
+```
+
+Now we have suitable names and IDs, we will retrieve the Macrostrat data and clip it to our desired spatial and temporal window.
+
+```{r}
+# split IDs into batches to avoid overwhelming the Macrostrat web service
 induan_ids <- unique(induan_formations$strat_name_id)
 induan_ids <- induan_ids[!is.na(induan_ids)]
 id_batches <- split(induan_ids, ceiling(seq_along(induan_ids) / 50))
+
+# retrieve the candidate formations associated with North American PBDB names
 outcrop_batches <- lapply(id_batches, function(ids) {
   rmacrostrat::get_map_outcrop(strat_name_id = ids, sf = TRUE)
 })
 induan_outcrops <- do.call(rbind, outcrop_batches)
 
-# Keep outcrops overlapping the PBDB Induan age range and the North America window.
+# subset to outcrops overlapping the Induan age range
 induan_youngest <- min(induan_data$age, na.rm = TRUE)
 induan_oldest <- max(induan_data$age, na.rm = TRUE)
 induan_outcrops <- induan_outcrops[
@@ -484,6 +576,7 @@ induan_outcrops <- induan_outcrops[
     induan_outcrops$b_age >= induan_youngest,
 ]
 
+# crop to portions of outcrops falling within the North America window
 na_bbox <- sf::st_bbox(na_extent, crs = sf::st_crs(4326))
 induan_outcrops <- local({
   previous_s2 <- sf::sf_use_s2()
@@ -498,83 +591,116 @@ induan_outcrops <- local({
 nrow(induan_outcrops)
 ```
 
-Count distinct PBDB collections per formation and compare those counts with the mapped outcrops. Normalized and fuzzy name matching is used; unmatched or ambiguous polygons may still be represented in PBDB under a synonym or a substantially different formation name.
+As we saw in the earlier print-out of the returned Macrostrat polygon data, one polygon does not necessarily strictly correspond to one single geological unit. This is not an error. This simply means that the geological data informing the source map was not of spatial or temporal sufficient resolution to precisely delineate the boundaries of individual formations. Instead, the outcrop is listed as representing multiple units of a given geological age range (e.g., Early Triassic). 
 
-```{r ind-prepare}
-induan_collection_counts <- aggregate(
-  collection_no ~ formation,
-  data = induan_data,
-  FUN = function(x) length(unique(x))
-)
-names(induan_collection_counts) <- c("formation", "pbdb_collections")
+As such, we need a function which will allow us to compare multiple names for a given Macrostrat entry against our set of PBDB formation names. This is more complicated to do, but a function for this is provided below.
 
-map_names <- normalise_formation_name(induan_outcrops$strat_name)
-pbdb_names <- normalise_formation_name(induan_collection_counts$formation)
-
-#This is just a function to deal with 'fuzziness' in name matching between macrostrat formations and PBDB formations. You don't need to look into this, but we'll use this function! 
+```{r}
+# a function to deal with 'fuzziness' in name matching between Macrostrat and
+# PBDB formations. You don't need to look into this, but we will use it! 
 match_one_formation <- function(map_name) {
+  
+  # if the name is missing, return NA
   if (is.na(map_name)) {
-    return(list(index = NA_integer_, method = "no map name", score = NA_real_))
+    return(list(index = NA, method = "no map name", score = NA))
   }
 
+  # exact matches between PBDB and Macrostrat
   exact <- which(!is.na(pbdb_names) & pbdb_names == map_name)
   if (length(exact) == 1) {
     return(list(index = exact, method = "normalized exact", score = 1))
   }
   if (length(exact) > 1) {
-    return(list(index = NA_integer_, method = "ambiguous normalized name", score = 1))
+    return(list(index = NA, method = "ambiguous normalized name", score = 1))
   }
-
+  
+  # split Macrostrat strat entry into its component terms
   map_tokens <- strsplit(map_name, " ", fixed = TRUE)[[1]]
-  token_scores <- vapply(pbdb_names, function(pbdb_name) {
-    if (is.na(pbdb_name)) return(NA_real_)
+  
+  # split PBDB names in the same way and see how many terms intersect
+  token_scores <- sapply(pbdb_names, function(pbdb_name) {
+    if (is.na(pbdb_name)) return(NA)
+    
     pbdb_tokens <- strsplit(pbdb_name, " ", fixed = TRUE)[[1]]
     shared <- intersect(map_tokens, pbdb_tokens)
+    
+    # calculate binary similarity scores from the name term intersection
     jaccard <- length(shared) / length(union(map_tokens, pbdb_tokens))
     overlap <- length(shared) / min(length(map_tokens), length(pbdb_tokens))
 
-    # Give weight to a shared multiword core even if one source adds words.
-    if (length(shared) >= 2) jaccard <- max(jaccard, 0.8 * overlap)
+    # give weight to a shared multi-word core even if one source adds words
+    if (length(shared) >= 2) {jaccard <- max(jaccard, 0.8 * overlap)}
     if (length(shared) == 1 &&
         min(length(map_tokens), length(pbdb_tokens)) == 1 &&
         nchar(shared[1]) >= 6) {
       jaccard <- max(jaccard, 0.78)
     }
     jaccard
-  }, numeric(1))
+  })
 
+  # approximate string distance calculation, scaled to name length
   edit_distance <- as.numeric(utils::adist(map_name, pbdb_names))
   edit_scale <- pmax(nchar(map_name), nchar(pbdb_names))
   edit_scores <- 1 - edit_distance / edit_scale
   scores <- pmax(token_scores, edit_scores, na.rm = TRUE)
-  scores[is.na(pbdb_names) | is.infinite(scores)] <- NA_real_
+  scores[is.na(pbdb_names) | is.infinite(scores)] <- NA
 
+  # order the PBDB name matches by their edit scores
   ranked <- order(scores, decreasing = TRUE, na.last = NA)
+  
+  # if no score was given, there was no match
   if (!length(ranked)) {
-    return(list(index = NA_integer_, method = "unmatched", score = NA_real_))
+    return(list(index = NA, method = "unmatched", score = NA))
   }
 
+  # otherwise compare the top scoring options
   best <- ranked[1]
-  second_score <- if (length(ranked) > 1) scores[ranked[2]] else 0
+  second_score <- ifelse(length(ranked) > 1, scores[ranked[2]], 0)
+  
+  # if the both scores are poor, return unmatched
   if (scores[best] < 0.65) {
-    return(list(index = NA_integer_, method = "unmatched", score = scores[best]))
+    return(list(index = NA, method = "unmatched", score = scores[best]))
   }
+  
+  # otherwise take the better of the two
   if (scores[best] - second_score < 0.05) {
-    return(list(index = NA_integer_, method = "ambiguous fuzzy match", score = scores[best]))
+    return(list(index = NA, method = "ambiguous fuzzy match", score = scores[best]))
   }
+  
+  # format and return
   list(index = best, method = "fuzzy", score = scores[best])
 }
+```
 
+Now we will count distinct collections per formation in our Induan PBDB data, then compare those counts with the mapped outcrops, using the matching function to resolve Macrostrat polygon names against PBDB formations. complication. Unmatched or ambiguous polygons may still be represented in PBDB under a synonym or a substantially different formation name.
+
+```{r ind-prepare}
+# tally collections per formation
+induan_collection_counts <- aggregate(
+  collection_no ~ formation,
+  data = induan_data,
+  FUN = function(x) {length(unique(x))}
+)
+names(induan_collection_counts) <- c("formation", "pbdb_colls")
+
+# clean the formation names using the function from earlier 
+map_names <- normalise_formation_name(induan_outcrops$strat_name)
+pbdb_names <- normalise_formation_name(induan_collection_counts$formation)
+
+# apply the matching function to resolve Macrostrat to PBDB formations
 match_info <- lapply(map_names, match_one_formation)
-name_match <- vapply(match_info, function(x) x$index, integer(1))
-induan_outcrops$pbdb_collections <- induan_collection_counts$pbdb_collections[name_match]
-induan_outcrops$pbdb_match_method <- vapply(match_info, function(x) x$method, character(1))
-induan_outcrops$pbdb_match_score <- vapply(match_info, function(x) x$score, numeric(1))
 
-# This can be an issue with using rmacrostrat and the pbdb together! Look how much of our data we can't "match up":
+# bind those matches into the outcrop data.frame
+name_match <- sapply(match_info, function(x) x$index)
+induan_outcrops$pbdb_colls <- induan_collection_counts$pbdb_colls[name_match]
+induan_outcrops$pbdb_match_method <- sapply(match_info, function(x) x$method)
+induan_outcrops$pbdb_match_score <- sapply(match_info, function(x) x$score)
+
+# this can be an issue with using rmacrostrat and the PBDB together! Look how
+# much of our data we can't "match up":
 table(induan_outcrops$pbdb_match_method, useNA = "ifany")
 
-# We can inspect suggested fuzzy matches before interpreting the map.
+# we can inspect suggested fuzzy matches before interpreting the map
 match_audit <- unique(data.frame(
   macrostrat_name = induan_outcrops$strat_name,
   pbdb_formation = induan_collection_counts$formation[name_match],
@@ -583,23 +709,20 @@ match_audit <- unique(data.frame(
 ))
 head(match_audit[match_audit$match_method == "fuzzy", ], 20)
 
-#Which formations have the most pbdb collections? What does this mean in terms of sampling?
-head(
-  induan_collection_counts[
-    order(-induan_collection_counts$pbdb_collections),
-  ],
-  10
-)
+# which formations have the most PBDB collections? What does this mean in terms
+# of sampling?
+head(induan_collection_counts[
+  order(induan_collection_counts$pbdb_colls, decreasing = T),],
+10)
 ```
 
 Plot North American PBDB Induan occurrence points over the modern outcrops returned for candidate Induan-aged formations. Formation shading uses normalized and fuzzy name matches; ambiguous candidates remain unassigned.
 
 ```{r ind-global-map, fig.cap="Induan PBDB occurrences over modern outcrops of Induan-aged formations."}
-induan_occurrence_sf <- sf::st_as_sf(
-  induan_data,
-  coords = c("lng", "lat"),
-  crs = 4326,
-  remove = FALSE
+# convert our occurrence data to a point vector (lon-lat crs)
+induan_occurrence_sf <- sf::st_as_sf(induan_data,
+                                     coords = c("lng", "lat"), crs = 4326,
+                                     remove = FALSE
 )
 
 ggplot() +
@@ -609,18 +732,12 @@ ggplot() +
     fill = "#f4f3ed", color = "#bfc9c5", linewidth = 0.15
   ) +
   geom_sf(
-    data = subset(induan_outcrops, !is.na(pbdb_collections)),
-    aes(color = pbdb_collections),
+    data = subset(induan_outcrops, !is.na(pbdb_colls)),
+    aes(color = pbdb_colls),
     alpha = 1
   ) +
-  geom_sf(
-    data = induan_occurrence_sf,
-    shape = 4,
-    color = coral,
-    stroke = 0.15 
-  ) +
   scale_color_viridis_c(
-    option = "D",
+    option = "C",
     begin = 0.08,
     end = 0.82,
     trans = "sqrt",
@@ -634,12 +751,12 @@ ggplot() +
   ) +
   labs(
     title = "North American Induan fossil occurrences and outcrops",
-    subtitle = "Modern PBDB coordinates over modern mapped outcrops",
+    subtitle = "Outcrops coloured by prevalence of PBDB collections",
     x = "Longitude", y = "Latitude"
   ) +
   theme_minimal(base_size = 12) +
   theme(
-    plot.title = element_text(color = ink, face = "bold"),
+    plot.title = element_text(color = "#174653", face = "bold"),
     panel.grid.minor = element_blank()
   )
 ```
@@ -652,7 +769,7 @@ ggplot() +
 - Write me
 - Write me
 
-**Next exercise:** use divvy for spatial subsampling. We stop here before rarefaction or circular subsampling.
+**Next exercise:** use `divvy` for spatial sub-sampling. We stop here before rarefaction or circular sub-sampling.
 
 ## References and package guides
 
