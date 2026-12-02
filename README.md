@@ -16,7 +16,7 @@ Next, clone or download this repository. Then in R or your IDE, please use the f
 
 
 
-install.packages(c("palaeoverse", "ggplot2", "rgplates", "maps", "rmacrostrat", "iNEXT", "vegan", "terra", "sf", "divvy", "remotes", "chronosphere", "smoothr")
+`install.packages(c("palaeoverse", "ggplot2", "rgplates", "maps", "rmacrostrat", "iNEXT", "vegan", "terra", "sf", "divvy", "remotes", "chronosphere", "smoothr")`
 
 
 
@@ -24,9 +24,9 @@ Please use the following command to install a further package from GitHub.
 
 
 
-library(remotes)
+`library(remotes)`
 
-install\_github("PalaeoTom/divvyCompanion")
+`install\_github("PalaeoTom/divvyCompanion")`
 
 
 
@@ -34,33 +34,33 @@ Once all packages have been installed, please check that they all load successfu
 
 
 
-library(palaeoverse)
+`library(palaeoverse)`
 
-library(ggplot2)
+`library(ggplot2)`
 
-library(rgplates)
+`library(rgplates)`
 
-library(sf)
+`library(sf)`
 
-library(maps)
+`library(maps)`
 
-library(rmacrostrat)
+`library(rmacrostrat)`
 
-library(divvy)
+`library(divvy)`
 
-library(units)
+`library(units)`
 
-library(terra)
+`library(terra)`
 
-library(vegan)
+`library(vegan)`
 
-library(iNEXT)
+`library(iNEXT)`
 
-library(divvyCompanion)
+`library(divvyCompanion)`
 
-library(chronosphere)
+`library(chronosphere)`
 
-library(smoothr)
+`library(smoothr)`
 
 
 
