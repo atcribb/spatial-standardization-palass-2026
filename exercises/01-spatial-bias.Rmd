@@ -34,7 +34,7 @@ knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align 
 **About 20 minutes, with time to troubleshoot and discuss.** We will inspect an extract of Late Permian to Middle Triassic shallow marine fossil occurrence data from the Paleobiology Database (PBDB), plot fossil occurrences on a world map, compare collection counts and genus richness within equal-area cells, and use the GPlates web service to visualise palaeogeographic reconstructions of the end-Permian interval. A final deeper-understanding exercise uses Macrostrat to compare fossil localities with mapped outcrops of rocks of a similar age. You can work through this markdown file as is, or you can edit the code as we go to dive deeper into spatial analyses.
 :::
 
-**Please set your working directory to this script location (i.e., ~/exercises)**. The provided PBDB data are already taxonomically and stratigraphically cleaned for this exercise. We are exploring their spatial structure, not repeating that cleaning, nor treating this PBDB extract as a complete census of past life. Several functions from the packages `palaeoverse`, `rgplates` and `rmacrostrat` rely on API calls. If issues arise (unstable internet connection, API unavailable or timing out), you can load the equivalent objects created in the script from the ~/data/api folder using the command `<object_name> <- readRDS("../data/api/<object_name>.RData")` in the console, substituting `object_name` as appropriate, and omitting the angle brackets. Please try to run the code in the first instance, however.
+**Please set your working directory to this script location (i.e., \~/exercises)**. The provided PBDB data are already taxonomically and stratigraphically cleaned for this exercise. We are exploring their spatial structure, not repeating that cleaning, nor treating this PBDB extract as a complete census of past life. Several functions from the packages `palaeoverse`, `rgplates` and `rmacrostrat` rely on API calls. If issues arise (unstable internet connection, API unavailable or timing out), you can load the equivalent objects created in the script from the \~/data/api folder using the command `<object_name> <- readRDS("../data/api/<object_name>.RData")` in the console, substituting `object_name` as appropriate, and omitting the angle brackets. Please try to run the code in the first instance, however.
 
 ## Learning goals
 
@@ -49,13 +49,13 @@ By the end, you should be able to:
 
 ## A route through the exercise
 
-| Time      | Activity                                                        |
-|:--------------|:--------------------------------------------------------|
-| 0–3 min   | Read and inspect the PBDB table                                 |
-| 3–6 min   | Map occurrence locations on a world map                         |
-| 6–11 min  | Count collections and genera within equal-area cells            |
-| 11–20 min | Reconstruct the EPME stages and compare ocean sampling          |
-| Extension | Explore present-day outcrops of EPME-age rocks                  |
+| Time      | Activity                                               |
+|:----------|:-------------------------------------------------------|
+| 0–3 min   | Read and inspect the PBDB table                        |
+| 3–6 min   | Map occurrence locations on a world map                |
+| 6–11 min  | Count collections and genera within equal-area cells   |
+| 11–20 min | Reconstruct the EPME stages and compare ocean sampling |
+| Extension | Explore present-day outcrops of EPME-age rocks         |
 
 If your computer is still setting up, follow the figures and prompts, then revisit the code afterwards.
 
@@ -70,6 +70,24 @@ library(rgplates)
 library(sf)
 library(maps)
 library(rmacrostrat)
+```
+
+Let's set up some consistent plotting aesthetics to make things easier for ourselves.
+```{r plotting-aesthetics}
+ink        <- "#174653" # title text, as in Exercise 1
+wsGradient <- c("#002060", "#008083", "#FAAB36", "#F78104", "#FD5901") # blue to orange
+wsBack     <- "#E8F1F1" # background light blue
+wsOrange   <- "#CE684F" # foreground dark orange
+wsPurple   <- "#7B3FA1" # foreground dark purple
+land       <- "#e8e5dc" # map land fill, as in Exercise 1
+coast      <- "#aab6b4" # map coastline colour, as in Exercise 1
+
+theme_set <- theme_minimal(base_size = 12) +
+                  theme(
+                  plot.title = element_text(color = ink, face = "bold"),
+                  strip.text = element_text(color = ink, face = "bold"),
+                  panel.grid.minor = element_blank()
+                  )
 ```
 
 Read this file with the repository as the working directory so that the relative data path resolves.
@@ -167,7 +185,7 @@ ggplot() +
 
 # 3. Put records in their palaeogeographic location
 
-Our data records the present-day coordinates of our occurrences. This is useful to understand how present day factors may affect sampling of fossils, from the availability of rocks of the right geological age to historic or geological factors controlling human collection effort. If we want to understand how these factors impact our spatial understanding of deep-time biodiversity, however, then we need to place those fossils in their original palaeogeographic locations. We can achieve this by using a plate rotation model to reconstruct palaeocoordinates for our fossils from their present day location and geological age. 
+Our data records the present-day coordinates of our occurrences. This is useful to understand how present day factors may affect sampling of fossils, from the availability of rocks of the right geological age to historic or geological factors controlling human collection effort. If we want to understand how these factors impact our spatial understanding of deep-time biodiversity, however, then we need to place those fossils in their original palaeogeographic locations. We can achieve this by using a plate rotation model to reconstruct palaeocoordinates for our fossils from their present day location and geological age.
 
 We will use `palaeoverse::palaeorotate()` to add palaeo-latitude and palaeo-longitude directly to our dataset. You can read more about the different methods for calculating palaeocoordinates in the function documentation. Note, this will take a few moments to run, and *you need to be connected to the internet*.
 
@@ -291,8 +309,8 @@ ggplot() +
 
 ## Is local richness related to sampling intensity?
 
-For each cell, compare distinct genera with distinct collections. A positive pattern would be descriptive: more sampling can reveal more taxa. It cannot tell us how much of the relationship is biological, geological, or caused by research and reporting practices.
-#F89A21
+For each cell, compare distinct genera with distinct collections. A positive pattern would be descriptive: more sampling can reveal more taxa. It cannot tell us how much of the relationship is biological, geological, or caused by research and reporting practices. #F89A21
+
 ```{r richness-vs-sampling, fig.cap="Cell-level genus richness against collection count. Each point is one occupied 500 km cell."}
 # colour palette for stages
 stagecols <- c("#002060", "#006C7B", "#969954", "#7B3FA1", "#F89A21", "#FD5901")
@@ -388,7 +406,7 @@ p_cell_summary$stage <- factor(p_cell_summary$stage, stages)
 
 **Discuss** Why might it be inappropriate to take our modern data summary (`cell_summary`) and rotate their cell centre coordinates?
 
-Next we need to get map data to plot our occurrences onto. One way to do this is to palaeorotate our world map to the median age of each stage covered by our data. This step calls the GPlates Web Service, so it **needs an internet connection**. We will use the PALEOMAP (Scotese, 2016) model for both the coordinates and coastlines. You can look into the `rgplates` and `palaeoverse::palaeorotate()` function documentation to see what other plate model options are available for these kinds of analyses and visualisations. The maps below compare broad patterns across the six stages in this data set; each stage is represented by one age, not by a reconstruction of every collection at its precise age. 
+Next we need to get map data to plot our occurrences onto. One way to do this is to palaeorotate our world map to the median age of each stage covered by our data. This step calls the GPlates Web Service, so it **needs an internet connection**. We will use the PALEOMAP (Scotese, 2016) model for both the coordinates and coastlines. You can look into the `rgplates` and `palaeoverse::palaeorotate()` function documentation to see what other plate model options are available for these kinds of analyses and visualisations. The maps below compare broad patterns across the six stages in this data set; each stage is represented by one age, not by a reconstruction of every collection at its precise age.
 
 ```{r paleogeographic-map}
 # get the numeric ages of each stage from our data in time order
@@ -482,7 +500,7 @@ pbdb_options <- unique(subset(pbdb_data, stage == focal_stage)$formation)
 pbdb_options[pbdb_options %in% interval_options]
 ```
 
-Now focus the Induan comparison on North America. The PBDB points are filtered to this latitude/longitude window. To keep the Macrostrat request smaller, we retrieve outcrops only for Induan formation present in our regional PBDB records, then clip the returned shapes to that same same window. This means the area estimate covers these name-linked candidate formations, not every Induan exposure in North America. 
+Now focus the Induan comparison on North America. The PBDB points are filtered to this latitude/longitude window. To keep the Macrostrat request smaller, we retrieve outcrops only for Induan formation present in our regional PBDB records, then clip the returned shapes to that same same window. This means the area estimate covers these name-linked candidate formations, not every Induan exposure in North America.
 
 ```{r ind-global-data}
 # North America study window: west/east longitude, then south/north latitude.
@@ -594,7 +612,7 @@ induan_outcrops <- local({
 nrow(induan_outcrops)
 ```
 
-As we saw in the earlier print-out of the returned Macrostrat polygon data, one polygon does not necessarily strictly correspond to one single geological unit. This is not an error. This simply means that the geological data informing the source map was not of spatial or temporal sufficient resolution to precisely delineate the boundaries of individual formations. Instead, the outcrop is listed as representing multiple units of a given geological age range (e.g., Early Triassic). 
+As we saw in the earlier print-out of the returned Macrostrat polygon data, one polygon does not necessarily strictly correspond to one single geological unit. This is not an error. This simply means that the geological data informing the source map was not of spatial or temporal sufficient resolution to precisely delineate the boundaries of individual formations. Instead, the outcrop is listed as representing multiple units of a given geological age range (e.g., Early Triassic).
 
 As such, we need a function which will allow us to compare multiple names for a given Macrostrat entry against our set of PBDB formation names. This is more complicated to do, but a function for this is provided below.
 
@@ -739,8 +757,14 @@ ggplot() +
     aes(color = pbdb_colls),
     alpha = 1
   ) +
+  geom_sf(
+    data = induan_occurrence_sf,
+    shape = 4,
+    color = wsOrange,
+    stroke = 0.15 
+  ) +
   scale_color_viridis_c(
-    option = "C",
+    option = "D",
     begin = 0.08,
     end = 0.82,
     trans = "sqrt",
@@ -768,9 +792,9 @@ ggplot() +
 
 # Take-home points
 
-- Write me
-- Write me
-- Write me
+- Increasing sampling intensity will increase.
+- Spatial biases arise from a number of steps along an entire taphonomic process, from the outcropping of fossiliferous rocks to uneven sampling efforts around the globe. 
+- Exploratory data analysis and visualization is an essential first step to identifying biases before you begin addressing your research questions and testing your hypotheses.
 
 **Next exercise:** use `divvy` for spatial sub-sampling. We stop here before rarefaction or circular sub-sampling.
 

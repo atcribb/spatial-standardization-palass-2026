@@ -25,11 +25,30 @@ pre { border: 0; border-radius: 6px; background: #f3f6f5; }
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", fig.width = 9, fig.height = 5.5, out.width = "100%" )
+
 set.seed(1)
 ```
 
+Reload your plotting aesthetics if needed:
+```{r plotting-aesthetics}
+ink        <- "#174653" # title text, as in Exercise 1
+wsGradient <- c("#002060", "#008083", "#FAAB36", "#F78104", "#FD5901") # blue to orange
+wsBack     <- "#E8F1F1" # background light blue
+wsOrange   <- "#CE684F" # foreground dark orange
+wsPurple   <- "#7B3FA1" # foreground dark purple
+land       <- "#e8e5dc" # map land fill, as in Exercise 1
+coast      <- "#aab6b4" # map coastline colour, as in Exercise 1
+
+theme_set <- theme_minimal(base_size = 12) +
+                  theme(
+                  plot.title = element_text(color = ink, face = "bold"),
+                  strip.text = element_text(color = ink, face = "bold"),
+                  panel.grid.minor = element_blank()
+                  )
+```
+
 ::: intro
-**About 45 minutes, with time to troubleshoot and discuss.** We will spatially sub-sample Late Permian to Middle Triassic shallow marine fossil occurrence data from the Paleobiology Database (PBDB) with the three `divvy` routines (circular, nearest-neighbour, and latitudinal), explore the `divvyCompanion` extensions to circular sub-sampling, and  compare global and sub-sampled diversity across the end-Permian mass extinction. You can work through this markdown file as is, or you can edit the code as we go to dive deeper into spatial sub-sampling.
+**About 45 minutes, with time to troubleshoot and discuss.** We will spatially sub-sample Late Permian to Middle Triassic shallow marine fossil occurrence data from the Paleobiology Database (PBDB) with the three `divvy` routines (circular, nearest-neighbour, and latitudinal), explore the `divvyCompanion` extensions to circular sub-sampling, and compare global and sub-sampled diversity across the end-Permian mass extinction. You can work through this markdown file as is, or you can edit the code as we go to dive deeper into spatial sub-sampling.
 :::
 
 **This exercise follows directly from Exercise 1**. If you have reset your environment, there is a code chunk near the start of Section 1 that will restore the required objects. We first work through a single stage, the Changhsingian (the last stage of the Permian, immediately before the extinction), to get our feet wet with each method, and then apply the same tools to all six stages from the Capitanian to the Anisian. Sections 1--4 are adapted from the `divvy` package vignette by Gawain T. Antell, with additions by Thomas J. Smith.
@@ -46,14 +65,14 @@ By the end, you should be able to:
 
 ## A route through the exercise
 
-| Time      | Activity                                                              |
-|:----------|:----------------------------------------------------------------------|
-| 0–5 min   | Prepare the Changhsingian data and map it                             |
-| 5–15 min  | Draw circular, nearest-neighbour, and latitudinal sub-samples          |
-| 15–20 min | Summarise sub-samples and compare with the global dataset              |
-| 20–30 min | Extend circular sub-sampling with `divvyCompanion`                     |
+| Time | Activity |
+|:--------------|:--------------------------------------------------------|
+| 0–5 min | Prepare the Changhsingian data and map it |
+| 5–15 min | Draw circular, nearest-neighbour, and latitudinal sub-samples |
+| 15–20 min | Summarise sub-samples and compare with the global dataset |
+| 20–30 min | Extend circular sub-sampling with `divvyCompanion` |
 | 30–45 min | Apply the methods through time and compare global vs sub-sampled diversity |
-| Extension | Take a deeper look: change cookie sizes, overlap rules, and grids     |
+| Extension | Take a deeper look: change cookie sizes, overlap rules, and grids |
 
 If your computer is still setting up, follow the figures and prompts, then revisit the code afterwards.
 
@@ -73,7 +92,7 @@ library(rgplates)
 library(ggplot2)
 ```
 
-If you still have all your data from Exercise 1, then you can skip this code chunk. If not, then first make sure your working directory is set to this script location (i.e., ~/exercises), then run the code.
+If you still have all your data from Exercise 1, then you can skip this code chunk. If not, then first make sure your working directory is set to this script location (i.e., \~/exercises), then run the code.
 
 ```{r}
 # read rotated occurrences
@@ -119,7 +138,7 @@ One standard way to smooth over slight discrepancies in occurrence positions is 
 
 In Exercise 1, we met hexagonal equal area grids in `palaeoverse::bin_space()`, which bins points into hexagonal H3 cells. This hexagonal grid is a type of raster! Another option of friendly raster grid system is the `icosa` package and `hexagrid()` function, developed by palaeobiologist Ádám Kocsis. Rectangular grids, however, are the most common type of raster grid and the type used by `divvy`. The `terra` package is R's workhorse for raster data.
 
-Rectangular raster grids come with a major caveat: in many coordinate reference systems, including longitude-latitude, grid cell sizes and shapes distord polewards. As many PBDB analyses are global in extent, this makes the choice of [coordinate reference system](https://rspatial.org/spatial/6-crs.html) for the raster grid important. The code below converts longitude-latitude coordinates to the Equal Earth reference system (`EPSG:8857`), an equal-area projection for world maps, so that every grid cell covers the same area wherever it falls on the globe. All subsequent calculations pass this projection to `divvy` through the `crs` argument.  Here we will use a finer, 200 km square grid compared to the H3 binning in Exercise 1 because the `divvy` site quotas below count grid cells.
+Rectangular raster grids come with a major caveat: in many coordinate reference systems, including longitude-latitude, grid cell sizes and shapes distord polewards. As many PBDB analyses are global in extent, this makes the choice of [coordinate reference system](https://rspatial.org/spatial/6-crs.html) for the raster grid important. The code below converts longitude-latitude coordinates to the Equal Earth reference system (`EPSG:8857`), an equal-area projection for world maps, so that every grid cell covers the same area wherever it falls on the globe. All subsequent calculations pass this projection to `divvy` through the `crs` argument. Here we will use a finer, 200 km square grid compared to the H3 binning in Exercise 1 because the `divvy` site quotas below count grid cells.
 
 ```{r rasterise}
 # create a global lon-lat raster at 1 degree resolution (rast default)
@@ -171,11 +190,11 @@ Changhsingian occurrences are highly clustered: South China dominates, with smal
 
 `divvy` offers three approaches to spatially sub-sample data:
 
--   `cookies`: Imposes a radial constraint on the spatial bounds of a sub-sample and standardises area by rarefying the number of localities
+- `cookies`: Imposes a radial constraint on the spatial bounds of a sub-sample and standardises area by rarefying the number of localities
 
--   `clustr`: Aggregates sites that are nearest neighbours (connecting them with a minimum spanning tree) to impose a maximum diameter on the spatial bounds of a sub-sample, and optionally rarefies localities
+- `clustr`: Aggregates sites that are nearest neighbours (connecting them with a minimum spanning tree) to impose a maximum diameter on the spatial bounds of a sub-sample, and optionally rarefies localities
 
--   `bandit`: Rarefies the number of localities within bands of equal latitude
+- `bandit`: Rarefies the number of localities within bands of equal latitude
 
 ## 2.1 Circular sub-sampling
 
@@ -300,7 +319,7 @@ unique(names(bandLocs)) # latitudinal degrees of sub-sampled intervals
 
 The `sdSumry()` function returns a summary of the spatial characteristics of a data set/sub-sample: number of unique locations, centroid coordinates, latitudinal range (degrees), great circle distance (km), and summed minimum spanning tree length (km) for occurrences. it can also calculate the observed (raw) diversity in a data set by directly tallying the number of unique taxonomic units (if `taxVar` supplied). Raw diversity, however, is almost certainly misleading to compare between sub-samples. Spatial standardisation methods are designed to control for how the species-area effect distorts sampling of diversity, depending on the spatial extent of the data. They do not account for unbalanced taxonomic sampling within grid cells or collections themselves.
 
-if desired, `sdSumry()` can apply additional routines to control for uneven sampling across taxa by coverage-based rarefaction (CBR, if `quotaQ` supplied) and classical rarefaction (CR, if `quotaN` supplied). Rarefied estimates are returned along with their associated 95% confidence interval (estimated by `iNEXT`). When CBR is applied, the specified coverage level (`quotaQ`) should be appropriate for the estimated coverage of the original sample. Any requested quota greater than empirical sample coverage will require diversity extrapolation. `sdSumry()` returns the estimated sample coverage whenever CBR is applied. 
+if desired, `sdSumry()` can apply additional routines to control for uneven sampling across taxa by coverage-based rarefaction (CBR, if `quotaQ` supplied) and classical rarefaction (CR, if `quotaN` supplied). Rarefied estimates are returned along with their associated 95% confidence interval (estimated by `iNEXT`). When CBR is applied, the specified coverage level (`quotaQ`) should be appropriate for the estimated coverage of the original sample. Any requested quota greater than empirical sample coverage will require diversity extrapolation. `sdSumry()` returns the estimated sample coverage whenever CBR is applied.
 
 Note that homogeneous evenness is an underlying assumption for fair comparisons of CBR diversity estimates. To help check this assumption, `sdSumry()` also returns Pielou's J evenness metric whenever CBR is applied. Evenness metrics are an area of ongoing theoretical debate and methodological development in ecology, and the use of Pielou's J in `divvy` is a reflection of this metrics' widespread use rather than a singular endorsement. If J estimates vary widely between time intervals or other categories of comparison, it is worth investigating evenness differences in more nuanced detail, for instance by calculating a variety of metrics.
 
@@ -346,9 +365,9 @@ quantile(sampsMeta$nTax, c(0.25, 0.5, 0.75))
 
 The `divvyCompanion` package builds on the circular sub-sampling approach of `cookies()` with two functions:
 
--   `rasterOccData`: Rasterises occurrence data in a single step and builds a matrix of user-defined seed points (sub-sample centroids)
+- `rasterOccData`: Rasterises occurrence data in a single step and builds a matrix of user-defined seed points (sub-sample centroids)
 
--   `cookies2`: An expanded version of `cookies()` that can limit or eliminate overlap between sub-sampled regions, offers three new sub-sampling procedures, can return regions without sub-sampling, and accepts manually specified seed points
+- `cookies2`: An expanded version of `cookies()` that can limit or eliminate overlap between sub-sampled regions, offers three new sub-sampling procedures, can return regions without sub-sampling, and accepts manually specified seed points
 
 `divvyCompanion` is hosted on GitHub and can be installed with the `remotes` package.
 
@@ -411,11 +430,11 @@ As with `cookies()`, the output is a `list` of length `iter`, each element of wh
 
 With `cookies()`, every site with at least `nSite` sites within radius `r` can seed a sub-sample, so neighbouring regions often share most of their sites. Data-rich areas, such as South China in the Changhsingian, seed many near-duplicate regions and are therefore sub-sampled far more often than sparsely sampled parts of the world. `cookies2()` can prune these overlapping radially constrained regions (RCRs) before sub-sampling, using three arguments:
 
--   `oThreshold`: The acceptable proportion of overlap between regions, from `0` (no overlap, the default) to `1`
+- `oThreshold`: The acceptable proportion of overlap between regions, from `0` (no overlap, the default) to `1`
 
--   `oType`: Whether overlap is measured as the proportion of shared sites (`"sites"`, the default and recommended option) or shared area (`"area"`)
+- `oType`: Whether overlap is measured as the proportion of shared sites (`"sites"`, the default and recommended option) or shared area (`"area"`)
 
--   `oPruningMode`: Whether the overlapping regions with the fewest occurrences are dropped first (`"maxOccs"`, the default), which retains fewer, data-rich regions, or those overlapping most with other regions are dropped first (`"minOverlap"`), which retains a greater number of less data-rich regions
+- `oPruningMode`: Whether the overlapping regions with the fewest occurrences are dropped first (`"maxOccs"`, the default), which retains fewer, data-rich regions, or those overlapping most with other regions are dropped first (`"minOverlap"`), which retains a greater number of less data-rich regions
 
 Setting `rarefaction = "none"` returns the viable regions without sub-sampling them, which makes it easy to see how these arguments affect the number of regions available for analysis. Each element of the output contains the sites of one region.
 
@@ -471,11 +490,11 @@ Comparing the region counts above with different values of `r`, `nSite`, and `oT
 
 `cookies2()` adds three sub-sampling procedures inspired by classical occurrence rarefaction. Unlike `cookies()`, which draws `iter` sub-samples from `iter` randomly chosen regions, these draw `iter` sub-samples from *every* viable region. Combined with `oThreshold = 0`, this prevents occurrence-rich areas from being oversampled.
 
--   `rarefaction = "sites"`: Draws `nSite` sites without replacement from each region and returns all of their occurrences
+- `rarefaction = "sites"`: Draws `nSite` sites without replacement from each region and returns all of their occurrences
 
--   `rarefaction = "occs"`: Draws `nOcc` occurrences with replacement from all sites in each region
+- `rarefaction = "occs"`: Draws `nOcc` occurrences with replacement from all sites in each region
 
--   `rarefaction = "sitesThenOccs"`: Draws `nSite` sites without replacement from each region, then draws `nOcc` occurrences with replacement from those sites
+- `rarefaction = "sitesThenOccs"`: Draws `nSite` sites without replacement from each region, then draws `nOcc` occurrences with replacement from those sites
 
 The output is now a nested `list`: one element per viable region, each containing `iter` sub-samples.
 
@@ -911,9 +930,9 @@ worldBase +
 
 We now compare two ways of estimating richness within cookies in each stage:
 
--   **Overlapping cookies** (`divvy::cookies()`, Section 2.1): `iter` sub-samples, each drawn from a randomly chosen cookie, so densely sampled regions contribute more sub-samples
+- **Overlapping cookies** (`divvy::cookies()`, Section 2.1): `iter` sub-samples, each drawn from a randomly chosen cookie, so densely sampled regions contribute more sub-samples
 
--   **Non-overlapping cookies** (`cookies2()` with `rarefaction = "sites"` and `oThreshold = 0`, Section 4.4): `iter` sub-samples drawn from *every* spatially independent cookie, summarised as the median richness of each cookie, so every region counts once
+- **Non-overlapping cookies** (`cookies2()` with `rarefaction = "sites"` and `oThreshold = 0`, Section 4.4): `iter` sub-samples drawn from *every* spatially independent cookie, summarised as the median richness of each cookie, so every region counts once
 
 Because `divvyCompanion` is loaded, we call `divvy::cookies()` explicitly.
 
@@ -1188,33 +1207,33 @@ Raw global richness falls by about 63% across the boundary (863 genera in the Ch
 
 # 11. Take a deeper look
 
--   Change the cookie radius and site quota (`r`, `nSite`) in Sections 7.2 and 7.3. Do the conclusions about the extinction change?
+- Change the cookie radius and site quota (`r`, `nSite`) in Sections 7.2 and 7.3. Do the conclusions about the extinction change?
 
--   Switch `oPruningMode` to `"minOverlap"` to retain more, smaller-data cookies, or allow partial overlap with `oThreshold = 0.25`.
+- Switch `oPruningMode` to `"minOverlap"` to retain more, smaller-data cookies, or allow partial overlap with `oThreshold = 0.25`.
 
--   Try the other `cookies2()` procedures: `rarefaction = "occs"` or `"sitesThenOccs"` (with `nOcc`) to standardise occurrences as well as sites.
+- Try the other `cookies2()` procedures: `rarefaction = "occs"` or `"sitesThenOccs"` (with `nOcc`) to standardise occurrences as well as sites.
 
--   Re-run the exercise with a 100 km or 300 km grid (`res`). How do the numbers of grid cells and possible cookies change?
+- Re-run the exercise with a 100 km or 300 km grid (`res`). How do the numbers of grid cells and possible cookies change?
 
--   Repeat the latitudinal sub-sampling with present-day coordinates (`c("lng", "lat")`, rather than `c("p_lng", "p_lat")`). Which bands change most, and why does rotation matter for latitudinal questions?
+- Repeat the latitudinal sub-sampling with present-day coordinates (`c("lng", "lat")`, rather than `c("p_lng", "p_lat")`). Which bands change most, and why does rotation matter for latitudinal questions?
 
--   Use the seed matrix from Section 4.5 to sub-sample the same regions in the Changhsingian and the Induan.
+- Use the seed matrix from Section 4.5 to sub-sample the same regions in the Changhsingian and the Induan.
 
--   Save `compare` and the sub-sampled data with `saveRDS()` for use in Exercise 3.
+- Save `compare` and the sub-sampled data with `saveRDS()` for use in Exercise 3.
 
 # Take-home points
 
--   Raw global richness rises with the number of occupied grid cells, so changes in the sampled area alone can create or exaggerate apparent diversity change.
--   Spatial sub-sampling compares regions of the same size and shape; rarefying occurrences or collections does not control for spatial turnover.
--   Cookie size, site quota, and overlap rules determine how many regions, and which stages, can be analysed, so report and test them.
--   Removing overlapping cookies stops a few densely sampled regions dominating estimates.
+- Raw global richness rises with the number of occupied grid cells, so changes in the sampled area alone can create or exaggerate apparent diversity change.
+- Spatial sub-sampling compares regions of the same size and shape; rarefying occurrences or collections does not control for spatial turnover.
+- Cookie size, site quota, and overlap rules determine how many regions, and which stages, can be analysed, so report and test them.
+- Removing overlapping cookies stops a few densely sampled regions dominating estimates.
 
 **Next exercise:** use these sub-sampled estimates to build diversity maps and metrics through the EPME.
 
 # References and package guides
 
--   Spatial sub-sampling: [divvy package site](https://gawainantell.github.io/divvy/)
--   Extended circular sub-sampling: [divvyCompanion on GitHub](https://github.com/PalaeoTom/divvyCompanion)
--   Rotating occurrences: [palaeoverse::palaeorotate()](https://palaeoverse.palaeoverse.org/reference/palaeorotate.html)
--   Reconstructing coastlines: [rgplates::reconstruct()](https://gplates.github.io/rgplates/reference/reconstruct.html)
--   Equal Earth projection: [EPSG:8857](https://epsg.io/8857)
+- Spatial sub-sampling: [divvy package site](https://gawainantell.github.io/divvy/)
+- Extended circular sub-sampling: [divvyCompanion on GitHub](https://github.com/PalaeoTom/divvyCompanion)
+- Rotating occurrences: [palaeoverse::palaeorotate()](https://palaeoverse.palaeoverse.org/reference/palaeorotate.html)
+- Reconstructing coastlines: [rgplates::reconstruct()](https://gplates.github.io/rgplates/reference/reconstruct.html)
+- Equal Earth projection: [EPSG:8857](https://epsg.io/8857)
