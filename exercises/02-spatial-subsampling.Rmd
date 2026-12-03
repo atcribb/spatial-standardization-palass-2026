@@ -25,26 +25,7 @@ pre { border: 0; border-radius: 6px; background: #f3f6f5; }
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", fig.width = 9, fig.height = 5.5, out.width = "100%" )
-
 set.seed(1)
-```
-
-Reload your plotting aesthetics if needed:
-```{r plotting-aesthetics}
-ink        <- "#174653" # title text, as in Exercise 1
-wsGradient <- c("#002060", "#008083", "#FAAB36", "#F78104", "#FD5901") # blue to orange
-wsBack     <- "#E8F1F1" # background light blue
-wsOrange   <- "#CE684F" # foreground dark orange
-wsPurple   <- "#7B3FA1" # foreground dark purple
-land       <- "#e8e5dc" # map land fill, as in Exercise 1
-coast      <- "#aab6b4" # map coastline colour, as in Exercise 1
-
-theme_set <- theme_minimal(base_size = 12) +
-                  theme(
-                  plot.title = element_text(color = ink, face = "bold"),
-                  strip.text = element_text(color = ink, face = "bold"),
-                  panel.grid.minor = element_blank()
-                  )
 ```
 
 ::: intro
@@ -78,7 +59,7 @@ If your computer is still setting up, follow the figures and prompts, then revis
 
 # 1. Prepare Paleobiology Database records
 
-We begin by loading the `divvy` package itself, and note its geospatial package dependencies `units`, `sf`, `terra`, and `vegan`, and the `iNEXT` package for taxonomic richness rarefaction. As in Exercise 1, we use `palaeoverse` to rotate occurrences, `rgplates` for palaeogeographic coastlines, and `ggplot2` for figures, and we will not use `dplyr` or `tidyverse`.
+We begin by loading the `divvy` package itself, and note its geospatial package dependencies `units`, `sf`, `terra`, and `vegan`, and the `iNEXT` package for taxonomic richness rarefaction. As in Exercise 1, we use `palaeoverse` to rotate occurrences, `rgplates` for palaeogeographic coastlines, and `ggplot2` for figures. We will not use `dplyr` or `tidyverse`.
 
 ```{r packages}
 library(divvy)
@@ -115,10 +96,6 @@ rownames(palaeo_coast) <- NULL
 The workshop data set is the PBDB extract from Exercise 1: marine fossil occurrences from the [Paleobiology Database](https://paleobiodb.org/) (PBDB), taxonomically and stratigraphically cleaned, spanning the end-Permian mass extinction from the Capitanian to the Anisian, with palaeocoordinates appended using `palaeoverse::palaeorotate()`. Here we start with the Changhsingian subset, which contains ca. 12,800 coordinates and identifications for ca. 860 marine genera from the last stage of the Permian.
 
 ```{r rotate-occurrences}
-# palaeocoordinate column names (longitude, latitude), used throughout
-#xyCartes <- c("p_lng", "p_lat")
-#xyCell <- c('cellX','cellY')
-
 # extract the Changhsingian subset and examine its structure
 chang <- subset(pbdb_data, stage == "Changhsingian")
 head(chang)

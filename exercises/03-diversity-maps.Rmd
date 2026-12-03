@@ -25,6 +25,7 @@ pre { border: 0; border-radius: 6px; background: #f3f6f5; }
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", fig.width = 9, fig.height = 5.5, out.width = "100%" )
+set.seed(1)
 ```
 
 ::: intro
@@ -61,7 +62,6 @@ We begin by loading the `palaeoverse` package for spatial binning, `iNEXT` for C
 library(iNEXT)
 library(palaeoverse)
 library(chronosphere)
-library(via)
 library(sf)
 library(terra)
 library(ggplot2)
@@ -225,12 +225,9 @@ plot(dem[[1]], range = c(0, minmax(dem[[1]])[2]), colNA = "lightblue",
      plg = list(title = "Elevation (m)"))
 ```
 
-Of course we are dealing with shallow marine occurrences, so it may be nice to see where the shallow marine shelf falls. We could adjust the range and breaks in the plotting, but this can become a little awkward to work with. Instead we can threshold and vectorise the raster itself using `terra` functions. Several of these conflict with the `via` package that `chronosphere` relies on, so we will first unload that package. We will additionally use a handy function from the `smoothr` package to remove the jagged, rasterised edges from the geometries.
+Of course we are dealing with shallow marine occurrences, so it may be nice to see where the shallow marine shelf falls. We could adjust the range and breaks in the plotting, but this can become a little awkward to work with. Instead we can threshold and vectorise the raster itself using `terra` functions. We will additionally use a handy function from the `smoothr` package to remove the jagged, rasterised edges from the geometries.
 
 ```{r}
-# remove via to prevent conflicts with terra
-unloadNamespace("via")
-
 # for each stage
 zones <- lapply(dem, function(x) {
   
