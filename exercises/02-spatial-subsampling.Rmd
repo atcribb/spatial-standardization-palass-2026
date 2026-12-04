@@ -28,10 +28,6 @@ knitr::opts_chunk$set( echo = TRUE, message = FALSE, warning = FALSE, fig.align 
 set.seed(1)
 ```
 
-<<<<<<< HEAD
-
-=======
->>>>>>> 4414e281cb23c1ed74765225b0960e50a5614f49
 ::: intro
 **About 45 minutes, with time to troubleshoot and discuss.** We will spatially sub-sample Late Permian to Middle Triassic shallow marine fossil occurrence data from the Paleobiology Database (PBDB) with the three `divvy` routines (circular, nearest-neighbour, and latitudinal), explore the `divvyCompanion` extensions to circular sub-sampling, and compare global and sub-sampled diversity across the end-Permian mass extinction. You can work through this markdown file as is, or you can edit the code as we go to dive deeper into spatial sub-sampling.
 :::

@@ -46,10 +46,6 @@ library(iNEXT)
 library(divvyCompanion)
 library(chronosphere)
 library(smoothr)
-<<<<<<< HEAD
-=======
-library(rmarkdown)
->>>>>>> 4414e281cb23c1ed74765225b0960e50a5614f49
 ```
 
 Some spatial packages may take a while to install and may require system components on your computer. If installation or loading fails, copy the full error message and contact an instructor before the workshop. If an exercise needs an online service, check your internet connection; we will arrange fallback API data if necessary.
