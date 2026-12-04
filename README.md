@@ -22,7 +22,7 @@ install.packages(c(
   "iNEXT", "vegan", "terra", "sf", "divvy", "remotes",
   "chronosphere", "smoothr", "units", "via", "rmarkdown"
 ))
-remotes::install_github("PalaeoTom/divvyCompanion")
+remotes::install_github("PalaeoTom/divvyCompanion", force=TRUE)
 ```
 
 The workshop was prepared with current releases of these packages; exact versions are intentionally not pinned, so that installation gets the latest compatible releases. If R asks to update packages, choose **Update all**. Restart R after installation if prompted.
@@ -46,10 +46,8 @@ library(iNEXT)
 library(divvyCompanion)
 library(chronosphere)
 library(smoothr)
-library(via)
-library(rmarkdown)
 ```
 
-Some spatial packages may take a while to install and may require system components on your computer. If installation or loading fails, copy the full error message and contact an instructor before the workshop. If an exercise needs an online service, check your internet connection; fallback data are provided in `data/api/`.
+Some spatial packages may take a while to install and may require system components on your computer. If installation or loading fails, copy the full error message and contact an instructor before the workshop. If an exercise needs an online service, check your internet connection; we will arrange fallback API data if necessary.
 
 If any issues arise, then please contact one of the instructors when you arrive at the workshop to assist with installation and loading.
