@@ -218,6 +218,7 @@ Instead, we can download tectonically and geologically inferred palaeogeographic
 ```{r}
 # download palaeoDEMs
 dem <- chronosphere::fetch(src = "paleomap", ser = "dem")
+dem <- unwrap(readRDS("../data/api/dem.RData"))
 
 # get the indices of each reconstruction age
 ages <- as.numeric(names(dem@index))

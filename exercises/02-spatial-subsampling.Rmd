@@ -73,6 +73,25 @@ library(rgplates)
 library(ggplot2)
 ```
 
+
+Reload your plotting aesthetics if needed:
+```{r plotting-aesthetics}
+ink        <- "#174653" # title text, as in Exercise 1
+wsGradient <- c("#002060", "#008083", "#FAAB36", "#F78104", "#FD5901") # blue to orange
+wsBack     <- "#E8F1F1" # background light blue
+wsOrange   <- "#CE684F" # foreground dark orange
+wsPurple   <- "#7B3FA1" # foreground dark purple
+land       <- "#e8e5dc" # map land fill, as in Exercise 1
+coast      <- "#aab6b4" # map coastline colour, as in Exercise 1
+
+theme_set <- theme_minimal(base_size = 12) +
+                  theme(
+                  plot.title = element_text(color = ink, face = "bold"),
+                  strip.text = element_text(color = ink, face = "bold"),
+                  panel.grid.minor = element_blank()
+                  )
+```
+
 If you still have all your data from Exercise 1, then you can skip this code chunk. If not, then first make sure your working directory is set to this script location (i.e., \~/exercises), then run the code.
 
 ```{r}

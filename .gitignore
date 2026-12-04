@@ -1,5 +1,6 @@
 # knitted htmls
 .html
+exercises/*.html
 
 # History files
 .Rhistory
@@ -60,3 +61,9 @@ src/*.dll
 # Mac junk
 .DS_Store
 *./DS_Store
+.Rproj.user
+
+# renv testing
+palass-workshop/
+.renv
+.Rhistory
