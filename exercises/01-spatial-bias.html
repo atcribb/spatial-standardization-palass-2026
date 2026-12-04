@@ -2401,68 +2401,61 @@ work</em>.</p>
 <span id="cb39-13"><a href="#cb39-13" tabindex="-1"></a><span class="co"># examine the data associated with the vector (by dropping that vector)</span></span>
 <span id="cb39-14"><a href="#cb39-14" tabindex="-1"></a><span class="fu">head</span>(sf<span class="sc">::</span><span class="fu">st_drop_geometry</span>(dinwoody_outcrop))</span></code></pre></div>
 <pre><code>##    map_id source_id
-## 1 3218511       157
-## 2 2127132        25
-## 3 2137937        25
-## 4 2089683        25
-## 5 2065933        25
-## 6 2120040        25
-##                                                                                                                                                                            name
-## 1                                                                                                                                                            Dinwoody Formation
-## 2                                                                                        Morrison Formation, Ellis Group, Woodside Siltstone, and Dinwoody Formation, undivided
-## 3                                                                                        Morrison Formation, Ellis Group, Woodside Siltstone, and Dinwoody Formation, undivided
-## 4                                                                                        Morrison Formation, Ellis Group, Woodside Siltstone, and Dinwoody Formation, undivided
-## 5                                                                                        Morrison Formation, Ellis Group, Woodside Siltstone, and Dinwoody Formation, undivided
-## 6 Morrison Formation, Swift Formation, Rierdon Formation, Sawtooth Formation, Chugwater Formation, Thaynes Formation (?), Woodside Siltstone, and Dinwoody Formation, undivided
-##                                                                                                                                              strat_name
-## 1                                                                                                                                    Dinwoody Formation
-## 2                                                                                 Morrison Formation;Ellis Group;Woodside Siltstone; Dinwoody Formation
-## 3                                                                                 Morrison Formation;Ellis Group;Woodside Siltstone; Dinwoody Formation
-## 4                                                                                 Morrison Formation;Ellis Group;Woodside Siltstone; Dinwoody Formation
-## 5                                                                                 Morrison Formation;Ellis Group;Woodside Siltstone; Dinwoody Formation
-## 6 Morrison Formation;Swift Formation;Rierdon Formation;Sawtooth Formation; Chugwater Formation;Thaynes Formation;Woodside Siltstone; Dinwoody Formation
-##                                                                                                                                                                                                                                                                                                                                                                                                                      lith
-## 1                                                                                                                                                                                                                                                                                                                                                                                                                        
-## 2                                                                                               Major:: {75-100m(black shale, siltstone)| 12m(glauconitic sandstone)| 8-30m(oolitic limestone)| 25-55m(limestone, shale)| 0-220m(siltstone, mudstone)| 20-80m(silty sandstone, siltstone, limestone)}; Minor:: {75-100m(sandstone,quartzite, limestone)| 12m(shale)| 8-30m(limy siltstone)| | 0-220m(gypsum, limestone)|}
-## 3                                                                                               Major:: {75-100m(black shale, siltstone)| 12m(glauconitic sandstone)| 8-30m(oolitic limestone)| 25-55m(limestone, shale)| 0-220m(siltstone, mudstone)| 20-80m(silty sandstone, siltstone, limestone)}; Minor:: {75-100m(sandstone,quartzite, limestone)| 12m(shale)| 8-30m(limy siltstone)| | 0-220m(gypsum, limestone)|}
-## 4                                                                                               Major:: {75-100m(black shale, siltstone)| 12m(glauconitic sandstone)| 8-30m(oolitic limestone)| 25-55m(limestone, shale)| 0-220m(siltstone, mudstone)| 20-80m(silty sandstone, siltstone, limestone)}; Minor:: {75-100m(sandstone,quartzite, limestone)| 12m(shale)| 8-30m(limy siltstone)| | 0-220m(gypsum, limestone)|}
-## 5                                                                                               Major:: {75-100m(black shale, siltstone)| 12m(glauconitic sandstone)| 8-30m(oolitic limestone)| 25-55m(limestone, shale)| 0-220m(siltstone, mudstone)| 20-80m(silty sandstone, siltstone, limestone)}; Minor:: {75-100m(sandstone,quartzite, limestone)| 12m(shale)| 8-30m(limy siltstone)| | 0-220m(gypsum, limestone)|}
-## 6 Major:: {225-400ft(claystone, mudstone)| 80-300ft(calcareous-glauconitic sandstone, sandy limestone, chert-pebble conglomerate, limestone, shale, argillaceous limestone, siltstone)| 500ft(siltstone, shale, sandstone)| 0-10ft(calcareous siltstone, clay shale)|0-72 5ft(siltstone, mudstone, gypsum, limestone)| 70-265ft(limestone, silty limestone, calcareous siltstone)}; Minor:: {| | 500ft(gypsum beds)| | |}
-##                                                                                                                                                                                                                       descrip
-## 1 Gray to drab greenish gray, thin-bedded, ripple marked, sandy siltstone and silty sandstone, in part dolomitic to limey; readily weathers to a yellowish-gray or yellowish-brown; thickness from 40 to 60 feet (10 to 20 m)
-## 2                                                                                                                                                                                                                            
-## 3                                                                                                                                                                                                                            
-## 4                                                                                                                                                                                                                            
-## 5                                                                                                                                                                                                                            
-## 6                                                                                                                                                                                                                            
-##   comments  macro_units
-## 1                 15845
-## 2          16109, 16122
-## 3            9051, 9058
-## 4          16109, 16122
-## 5          16109, 16122
-## 6          16109, 16122
-##                                                                                                              strat_names
-## 1                                                                                                                    534
-## 2                                                                       534, 1351, 2336, 2472, 3237, 69979, 74524, 74526
-## 3                                                                       534, 1351, 2336, 2472, 3237, 69979, 74524, 74526
-## 4                                                                       534, 1351, 2336, 2472, 3237, 69979, 74524, 74526
-## 5                                                                       534, 1351, 2336, 2472, 3237, 69979, 74524, 74526
-## 6 393, 534, 1351, 1736, 1835, 2035, 2081, 2336, 2423, 3237, 3840, 73016, 73231, 73232, 73857, 73858, 74046, 74524, 74526
-##                                liths t_int_id t_int_age     t_int_name b_int_id
-## 1                              9, 10      213     246.7 Early Triassic      213
-## 2            7, 8, 9, 10, 30, 36, 85       49     143.1  Late Jurassic      213
-## 3            7, 8, 9, 10, 30, 36, 85       49     143.1  Late Jurassic      213
-## 4            7, 8, 9, 10, 30, 36, 85       49     143.1  Late Jurassic      213
-## 5            7, 8, 9, 10, 30, 36, 85       49     143.1  Late Jurassic      213
-## 6 6, 7, 8, 9, 10, 14, 30, 36, 45, 93       49     143.1  Late Jurassic      213
-##   b_int_age     b_int_name   color t_age   b_age  best_int_name scale
-## 1   251.902 Early Triassic #983999 247.2 251.902 Early Triassic large
-## 2   251.902 Early Triassic #5B6FAE 145.0 251.902       Mesozoic large
-## 3   251.902 Early Triassic #5B6FAE 145.0 251.902       Mesozoic large
-## 4   251.902 Early Triassic #5B6FAE 145.0 251.902       Mesozoic large
-## 5   251.902 Early Triassic #5B6FAE 145.0 251.902       Mesozoic large
-## 6   251.902 Early Triassic #5B6FAE 145.0 251.902       Mesozoic large</code></pre>
+## 1 2391779        56
+## 2 2447991        65
+## 3 3168920       148
+## 4 2112320        25
+## 5 2449472        65
+## 6 2449697        65
+##                                                                       name
+## 1                                         Moenkopi and Dinwoody Formations
+## 2                                                       Dinwoody Formation
+## 3                                                       Dinwoody Formation
+## 4 Thaynes Formation, Woodside Formation, and Dinwoody Formation, undivided
+## 5                                         Moenkopi and Dinwoody Formations
+## 6                                         Moenkopi and Dinwoody Formations
+##                                                  strat_name
+## 1                    Moenkopi Formation; Dinwoody Formation
+## 2                                        Dinwoody Formation
+## 3                                        Dinwoody Formation
+## 4 Thaynes Formation; Woodside Formation; Dinwoody Formation
+## 5                    Moenkopi Formation; Dinwoody Formation
+## 6                    Moenkopi Formation; Dinwoody Formation
+##                                                                                                                  lith
+## 1                                                                                                                    
+## 2                                                                                                                    
+## 3                                                                                                                    
+## 4 Major:: {50-600ft(sandstone, siltstone, limestone)| 50-600ft(mudstone, siltstone)| 500-600ft(limestone, sandstone)}
+## 5                                                                                                                    
+## 6                                                                                                                    
+##                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              descrip
+## 1 Combined as one map unit where formations are too thin to show separately at map scale; combined thickness of map unit is 170-425 m. Moenkopi Formation – Medium- to dark-red, reddish-brown, green, and gray, ripple-marked siltstone, fine-grained sandstone, and shale with gypsum and limestone beds; mostly “soft,” slope-forming unit; 170-260 m thick. Dinwoody Formation – Light-gray, greenish-gray, light-brown, and brown, thin-bedded, ripple-marked shale, siltstone, and sandstone with minor amounts of limestone. &quot;Soft,&quot; slope-forming unit along the flanks of the Yampa Plateau; 0-165 m thick.
+## 2                                                                                                                                                      Light-gray, greenish-gray, light-brown, and brown, thin-bedded, ripple-marked shale, siltstone, and sandstone with minor amounts of limestone; mostly soft, slope-forming unit along south flank of Uinta Mountains in Ashley and Brush Creek drainages; Dinwoody Formation thins west of Ashley Creek drainage and is represented only by gypsum beds, and is not present in and west of Dry Creek drainage; 0-160+ m thick; tectonically thickened locally.
+## 3                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               Greenish-gray thin-bedded calcareous siltstone and silty limestone; estimated thickness 98 to 492 feet (30 to 150 m)
+## 4                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   
+## 5                                                                                                                                                                                                                                                                                                                                                                                                                 Shown as single map unit east of Brush Creek drainage because Dinwoody is less than 10 m thick and possibly interbedded with basal Moenkopi Formation (see Hansen, 1977; Rowley and others, 1981).
+## 6                                                                                                                                                                                                                                                                                                                                                                                                                 Shown as single map unit east of Brush Creek drainage because Dinwoody is less than 10 m thick and possibly interbedded with basal Moenkopi Formation (see Hansen, 1977; Rowley and others, 1981).
+##   comments macro_units                                      strat_names
+## 1                15446                                        534, 1318
+## 2                14871                                              534
+## 3                15704                                              534
+## 4                 9058 534, 2081, 2336, 3237, 3840, 74046, 74524, 74526
+## 5                14871                                        534, 1318
+## 6                14871                                        534, 1318
+##              liths t_int_id t_int_age     t_int_name b_int_id b_int_age
+## 1 8, 9, 10, 30, 36      213     246.7 Early Triassic      213   251.902
+## 2 8, 9, 10, 30, 36      213     246.7 Early Triassic      213   251.902
+## 3            9, 30      213     246.7 Early Triassic      213   251.902
+## 4     7, 9, 10, 30       63     201.4       Triassic       63   251.902
+## 5                       213     246.7 Early Triassic      213   251.902
+## 6                       213     246.7 Early Triassic      213   251.902
+##       b_int_name   color    t_age   b_age  best_int_name scale
+## 1 Early Triassic #983999 247.2000 251.902 Early Triassic large
+## 2 Early Triassic #983999 250.1388 251.902         Induan large
+## 3 Early Triassic #983999 247.2000 251.902 Early Triassic large
+## 4       Triassic #983999 250.7265 251.902         Induan large
+## 5 Early Triassic #983999 250.1388 251.902         Induan large
+## 6 Early Triassic #983999 250.1388 251.902         Induan large</code></pre>
 <div class="sourceCode" id="cb41"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb41-1"><a href="#cb41-1" tabindex="-1"></a><span class="co"># you can find other formations to analyse using this workflow</span></span>
 <span id="cb41-2"><a href="#cb41-2" tabindex="-1"></a>focal_stage <span class="ot">&lt;-</span> <span class="st">&#39;Induan&#39;</span></span>
 <span id="cb41-3"><a href="#cb41-3" tabindex="-1"></a>interval_lookup <span class="ot">&lt;-</span> rmacrostrat<span class="sc">::</span><span class="fu">def_strat_names</span>(<span class="at">interval_name =</span> focal_stage)</span>
@@ -2729,40 +2722,40 @@ formation name.</p>
 <span id="cb53-7"><a href="#cb53-7" tabindex="-1"></a>))</span>
 <span id="cb53-8"><a href="#cb53-8" tabindex="-1"></a><span class="fu">head</span>(match_audit[match_audit<span class="sc">$</span>match_method <span class="sc">==</span> <span class="st">&quot;fuzzy&quot;</span>, ], <span class="dv">20</span>)</span></code></pre></div>
 <pre><code>##                                                                                                                                                                                                                                          macrostrat_name
-## 31                                                                                                                                                                                                                Moenkopi Formation; Dinwoody Formation
-## 37                                                                                                                                                                                              Chinle Formation; Moenkopi Formation; Dinwoody Formation
-## 54                                                                                                                                                                                                                   Chugwater Group; Dinwoody Formation
-## 56                                                                                                                                                                                                                Red Peak Formation; Dinwoody Formation
-## 110                                                                                                                                                                                                                                     Woodside Redbeds
-## 111                                                                                                                                                                                                              Chugwater Formation; Dinwoody Formation
-## 118                                                                                                                                                                                                                    Thaynes Limestone; Woodside Shale
-## 127                                                                                                                                                                                                                   Grayling Formation; Toad Formation
-## 948                                                                                                                                                                                                                   Toad Formation; Grayling Formation
-## 951  Dinwoody Formation; Phosphoria Formation; Tensleep Sandstone; Amsden Formation; Cloverly Formation; Morrison Formation; Sundance Formation; Chugwater Formation; Gypsum Spring Formation; Nugget Sandstone; Goose Egg Formation; Fountain Formation
-## 967                                                                                                                                                                                                             Palmetto Formation; Candelaria Formation
-## 1166                                                                                                                                                                                                                Woodside Shale and Thaynes Formation
-## 1322                                                                                                                                                                                                                   Thaynes Formation; Woodside Shale
-## 1618                                                                                                                                                                                                           Dinwoody Formation and Moenkopi Formation
-## 1720                                                                                                                                                                                                       Kootenai Formation through Dinwoody Formation
-## 1799                                                                                                         Conglomerate, sandstone, shale, and dolomite of Diablo Formation below and shale, sandstone, and conglomerate of Candelaria Formation above
+## 21                                                                                                                                                                                                                Moenkopi Formation; Dinwoody Formation
+## 103                                                                                                                                                                                                                  Chugwater Group; Dinwoody Formation
+## 107                                                                                                                                                                                             Chinle Formation; Moenkopi Formation; Dinwoody Formation
+## 109                                                                                                                                                                                                              Chugwater Formation; Dinwoody Formation
+## 123                                                                                                                                                                                                               Red Peak Formation; Dinwoody Formation
+## 222                                                                                                                                                                                                                                     Woodside Redbeds
+## 331                                                                                                                                                                                                                    Thaynes Limestone; Woodside Shale
+## 431                                                                                                                                                                                                                   Grayling Formation; Toad Formation
+## 960                                                                                                                                                                                                             Palmetto Formation; Candelaria Formation
+## 964  Dinwoody Formation; Phosphoria Formation; Tensleep Sandstone; Amsden Formation; Cloverly Formation; Morrison Formation; Sundance Formation; Chugwater Formation; Gypsum Spring Formation; Nugget Sandstone; Goose Egg Formation; Fountain Formation
+## 974                                                                                                                                                                                                                    Thaynes Formation; Woodside Shale
+## 1007                                                                                                                                                                                                                  Toad Formation; Grayling Formation
+## 1276                                                                                                                                                                                                       Kootenai Formation through Dinwoody Formation
+## 1629                                                                                                                                                                                                           Dinwoody Formation and Moenkopi Formation
+## 1723                                                                                                                                                                                                                Woodside Shale and Thaynes Formation
+## 1964                                                                                                         Conglomerate, sandstone, shale, and dolomite of Diablo Formation below and shale, sandstone, and conglomerate of Candelaria Formation above
 ## 2073                                                                                                                                                                                               Ivishak Formation of the Sadlerochit Group, undivided
 ##      pbdb_formation match_method match_score
-## 31         Dinwoody        fuzzy        0.78
-## 37         Dinwoody        fuzzy        0.78
-## 54         Dinwoody        fuzzy        0.78
-## 56         Dinwoody        fuzzy        0.78
-## 110        Woodside        fuzzy        0.78
-## 111        Dinwoody        fuzzy        0.78
-## 118        Woodside        fuzzy        0.78
-## 127        Grayling        fuzzy        0.78
-## 948        Grayling        fuzzy        0.78
-## 951        Dinwoody        fuzzy        0.78
-## 967      Candelaria        fuzzy        0.78
-## 1166       Woodside        fuzzy        0.78
-## 1322       Woodside        fuzzy        0.78
-## 1618       Dinwoody        fuzzy        0.78
-## 1720       Dinwoody        fuzzy        0.78
-## 1799     Candelaria        fuzzy        0.78
+## 21         Dinwoody        fuzzy        0.78
+## 103        Dinwoody        fuzzy        0.78
+## 107        Dinwoody        fuzzy        0.78
+## 109        Dinwoody        fuzzy        0.78
+## 123        Dinwoody        fuzzy        0.78
+## 222        Woodside        fuzzy        0.78
+## 331        Woodside        fuzzy        0.78
+## 431        Grayling        fuzzy        0.78
+## 960      Candelaria        fuzzy        0.78
+## 964        Dinwoody        fuzzy        0.78
+## 974        Woodside        fuzzy        0.78
+## 1007       Grayling        fuzzy        0.78
+## 1276       Dinwoody        fuzzy        0.78
+## 1629       Dinwoody        fuzzy        0.78
+## 1723       Woodside        fuzzy        0.78
+## 1964     Candelaria        fuzzy        0.78
 ## 2073        Ivishak        fuzzy        0.78</code></pre>
 <div class="sourceCode" id="cb55"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb55-1"><a href="#cb55-1" tabindex="-1"></a><span class="co"># which formations have the most PBDB collections? What does this mean in terms</span></span>
 <span id="cb55-2"><a href="#cb55-2" tabindex="-1"></a><span class="co"># of sampling?</span></span>

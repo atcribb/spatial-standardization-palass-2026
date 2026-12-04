@@ -104,7 +104,7 @@ Note how the hexagonal cell shapes stretch towards the poles. This is an artifac
 
 In the previous practicals, we used `divvy` and `divvyCompanion` to construct spatially standardised samples of occurrences, with `sdSumry()` calling `iNEXT` internally to give us sampling-effort corrected diversity estimates from these samples. Our equal area grid cells also control for spatial extent of sampling in their own right, although sampling effort is expected to vary between grid cells, as shown in Exercise 1. As such, we still need to correct for differential sampling effort. We can do this by applying `iNEXT` directly to our grid cells. The specific function we need is `iNEXT::estimateD()`.
 
-This function has a few arguments and idiosyncracies that we need to set up. In order to conduct CBR, we need to supply the function with a vector of raw taxon counts for a given grid cell, sorted from largest to smallest, and where the first entry in that vector is the total number of counts for that cell. We will use a loop to construct these vectors for each occupied grid cell in each stage, then apply CBR at three different coverage levels.
+This function has a few arguments and idiosyncracies that we need to set up. In order to conduct CBR, we need to supply the function with a vector of raw taxon counts for a given grid cell, sorted from largest to smallest, and where the first entry in that vector is the total number of counts for that cell. We will use a loop to construct these vectors for each occupied grid cell in each stage, then apply CBR at three different coverage levels. `iNEXT` may throw a warning when extrapolated diversity exceeds twice the sample size (suppressed here for convenience). As these estimates are less reliable, we will discard them.
 
 ```{r}
 # for each stage
@@ -138,16 +138,27 @@ div <- lapply(stage_tallies, function(x) {
   dim(x1) <- NULL
   
   # apply iNEXT (no bootstrap confidence intervals for a speedier run)
-  sqsFull <- iNEXT::estimateD(x1, datatype = "incidence_freq",
-                              base = "coverage",
-                              level = c(0.4, 0.6, 0.8),
-                              nboot = 0)
+  sqsFull <- suppressWarnings(iNEXT::estimateD(x1, datatype = "incidence_freq",
+                                               base = "coverage",
+                                               level = c(0.4, 0.6, 0.8),
+                                               nboot = 0))
 
   # return the first order estimate for each quorum
   sqsFull <- sqsFull[sqsFull$Order.q == 0,]
-  cbind.data.frame(cell = names(x), q4 = sqsFull$qD[seq(1, nrow(sqsFull), 3)],
-                                    q6 = sqsFull$qD[seq(2, nrow(sqsFull), 3)],
-                                    q8 = sqsFull$qD[seq(3, nrow(sqsFull), 3)])
+  
+  # flag cells with extrapolations exceeding twice the reference sample size
+  totals <- rep(sapply(x1, `[[`, 1), each = 3)
+  to_drop <- sqsFull$qD > (totals * 2) & sqsFull$Method == "Extrapolation"
+  sqsFull$qD[to_drop] <- NA
+  
+  # format return as a data.frame
+  div <- cbind.data.frame(cell = names(x),
+                          q4 = sqsFull$qD[seq(1, nrow(sqsFull), 3)],
+                          q6 = sqsFull$qD[seq(2, nrow(sqsFull), 3)],
+                          q8 = sqsFull$qD[seq(3, nrow(sqsFull), 3)])
+  
+  # return reliable entries
+  div[complete.cases(div),]
 })
 
 # how many taxa in each cell?
@@ -163,9 +174,15 @@ x <- seq_len(n)
 q_levels <- c("0.8", "0.6", "0.4")
 
 df_plot <- rbind(
-  data.frame(x = x, diversity = div[[1]]$q8, q = factor("0.8", levels = q_levels)),
-  data.frame(x = x, diversity = div[[1]]$q6, q = factor("0.6", levels = q_levels)),
-  data.frame(x = x, diversity = div[[1]]$q4, q = factor("0.4", levels = q_levels))
+  data.frame(x = x,
+             diversity = div[[1]]$q8,
+             q = factor("0.8", levels = q_levels)),
+  data.frame(x = x,
+             diversity = div[[1]]$q6,
+             q = factor("0.6", levels = q_levels)),
+  data.frame(x = x,
+             diversity = div[[1]]$q4,
+             q = factor("0.4", levels = q_levels))
 )
 
 ggplot(df_plot, aes(x = x, y = diversity, colour = q)) +
@@ -196,7 +213,7 @@ This shows a critical feature of how CBR behaves. While the diversity estimates 
 
 In Exercise 1, we rotated the shapes of the present day continents backwards in time. This gives a good first pass impression of past palaeogeographic configuration. However, you may have noticed that there are frequent gaps in the continental land surface corresponding to the present day coastlines. This is because the resultant maps do not take into account changes in coastline geometry due to changing sea level. To make a more accurate map, we instead need data on the distribution of elevation and bathymetry across the Earth's surface. Such data sets are called digital elevation models. These exist for the present day, but it is not as simple as just rotating present day elevations backwards in time. Orogenic and erosive processes have substantially altered elevation and bathymetry in tandem with changing sea level.
 
-Instead, we can download tectonically and geologically inferred palaeogeographic digital elevation models using the `chronosphere` R package and associated digital repository, both developed by Ádám Kocsis. This is also a great opportunity to learn a bit more about raster datasets, the format used to store such models. The data set we will download are digital elevation models from the PALEOMAP project (corresponding to the palaeorotation of our data) at five-million-year intervals through the Phanerozoic. This is obviously a lot more than we need, so we will extract the layers relevant to our occurrence data. Please try the code chunk below first, but if internet or API connectivity problems arise you can use the following command to load the subsetted palaeoDEM data: `unwrap(readRDS("../data/api/dem.RData"))`.
+Instead, we can download tectonically and geologically inferred palaeogeographic digital elevation models using the `chronosphere` R package and associated digital repository, both developed by Ádám Kocsis. This is also a great opportunity to learn a bit more about raster datasets, the format used to store such models. The data set we will download are digital elevation models from the PALEOMAP project (corresponding to the palaeorotation of our data) at five-million-year intervals through the Phanerozoic. This is obviously a lot more than we need, so we will extract the layers relevant to our occurrence data. Please try the code chunk below first, but if problems with internet connectivity or the `chronosphere` package itself arise,you can use the following command to load the subsetted palaeoDEM data: `dem <- rast("../data/api/dem.tif")`.
 
 ```{r}
 # download palaeoDEMs
@@ -210,7 +227,7 @@ inds <- sapply(stages_to_map$age, function(x) {
   which.min(abs(x - ages))
 })
 
-# subset the dem stack
+# subset the dem stack (load from ../data/api here if needed)
 dem <- dem@stack[[inds]]
 
 # plot the DEM corresponding to the Capitanian stage of the Permian
@@ -293,7 +310,8 @@ panel_levels <- stages_to_map$stage[seq_len(n_panels)]
 h_df <- sf::st_drop_geometry(hexes)
 
 # shared range across diversity columns so colors stay consistent across panels
-all_vals <- unlist(lapply(seq_len(n_panels), function(i) h_df[[i]]), use.names = FALSE)
+all_vals <- unlist(lapply(seq_len(n_panels), function(i) {
+  h_df[[i]]}), use.names = FALSE)
 val_lims <- range(all_vals, na.rm = TRUE)
 
 # helper function to format sf geometries for plotting
