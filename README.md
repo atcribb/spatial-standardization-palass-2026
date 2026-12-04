@@ -20,7 +20,7 @@ Use the most recent versions of all packages. Even if these are packages you use
 install.packages(c(
   "palaeoverse", "ggplot2", "rgplates", "maps", "rmacrostrat",
   "iNEXT", "vegan", "terra", "sf", "divvy", "remotes",
-  "chronosphere", "smoothr", "units", "via", "rmarkdown"
+  "chronosphere", "smoothr", "units", "rmarkdown"
 ))
 remotes::install_github("PalaeoTom/divvyCompanion", force=TRUE)
 ```
