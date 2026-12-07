@@ -233,17 +233,22 @@ inds <- sapply(stages_to_map$age, function(x) {
 dem <- dem@stack[[inds]]
 ```
 
-Next we will plot the first layer of the dataset to visualise the palaeogeography of the Capitanian.
+Next we will explore the dataset and visualise the palaeogeography of the Capitanian.
 
 ```{r}
 # load the pre-saved raster subset
 dem <- rast("../data/api/dem.tif")
 
+# print the first layer of the dem
+dem
+
 # plot the DEM corresponding to the Capitanian stage of the Permian
 plot(dem[[1]], plg = list(title = "Elevation (m)"))
 ```
 
-This is a little tricky to interpret as we cannot clearly distinguish changes in elevation around sea level, so we will re-plot while masking the raster values below sea level.
+From the printing output, we can see that our data contains 180 rows, 360 columns and 6 layers. This equates to 1 degree resolution across our six time slices, although as we have seen earlier, the grid cells towards the poles cover less area than those at the equator. The output also gives us the elevation ranges in each time slice, from -3480 metres below sea level (the abyssal plain) to around 2000 metres above sea level.
+
+Our plot displays the values for the first time slice on a continuous colour scale, but this is a little tricky to interpret as we cannot clearly distinguish changes in elevation around sea level. We will re-plot while masking the raster values below sea level.
 
 ```{r}
 # plot while restricting the axis range to better show the land surface
@@ -409,12 +414,12 @@ ggplot() +
 
 # Take-home points
 
-- Write me
-- Write me
-- Write me
+- Raster and vector geospatial data formats are inter-operable. We can vectorise raster data or we can rasterise vectors depending on the demands of our workflow.
+- Diversity estimates from CBR are sensitive to coverage level, so choosing appropriate coverage given the composition of our spatial bins is key; alternatively, we may need to adjust bin sizes to produce spatially coarser, but more robust samples.
+- More generally, how the signal we recover from our highly incomplete fossil data is impacted by our chosen spatial workflow requires thorough exploration to permit robust hypothesis testing.
+- An ecosystem of R packages are available to enable us to implement spatial methods in the fossil record in a straightforward, transparent, and reproducible manner, facilitating both exploration and final analysis.
 
 # References and package guides
 
 -   Chronosphere archive: [chronosphere archive](https://chronosphere.info/)
--   Datasets available through `chronosphere`: [chronosphere::datasets()](https://github.com/PalaeoTom/divvyCompanion)
--   Rotating occurrences: [palaeoverse::palaeorotate()](https://palaeoverse.palaeoverse.org/reference/palaeorotate.html)
+-   Geospatial data in R: [rspatial.org](https://rspatial.org/spatial/2-spatialdata.html).
